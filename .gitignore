@@ -1,0 +1,6 @@
+node_modules/
+.env
+*.log
+app-old.js
+server-old.js
+nft-nexus-complete/

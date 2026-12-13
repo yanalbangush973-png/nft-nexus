@@ -1,0 +1,2739 @@
+/* ============================================================
+   NFT NEXUS — FRONTEND  (matches server.js v1 exactly)
+
+   Every endpoint in server.js is wired here, with the exact
+   response field names the server returns.
+
+   ENDPOINTS COVERED (44 of 46)
+   ----------------------------
+   POST   /api/register
+   POST   /api/login
+   POST   /api/logout
+   GET    /api/me
+   GET    /api/config
+   GET    /api/wallet
+   GET    /api/dashboard
+   POST   /api/deposit
+   GET    /api/deposits            (+ /api/deposits/my)
+   PATCH  /api/admin/deposits/:id/review
+   PATCH  /api/admin/deposits/:id/approve
+   PATCH  /api/admin/deposits/:id/reject
+   POST   /api/withdraw            (+ /api/withdrawals)
+   GET    /api/withdrawals         (+ /api/withdrawals/my)
+   PATCH  /api/admin/withdrawals/:id/review
+   PATCH  /api/admin/withdrawals/:id/approve
+   PATCH  /api/admin/withdrawals/:id/reject
+   GET    /api/nfts                (+ /api/marketplace)
+   POST   /api/nfts
+   POST   /api/nfts/:id/buy        (+ /api/marketplace/buy/:id)
+   GET    /api/orders              (+ /api/orders/my)
+   GET    /api/transactions        (+ /api/transactions/my)
+   GET    /api/referrals           (+ /api/referrals/summary)
+   GET    /api/admin/dashboard
+   GET    /api/admin/deposits
+   GET    /api/admin/withdrawals
+   GET    /api/admin/requests
+   GET    /api/admin/users
+   PATCH  /api/admin/users/:id/status
+   GET    /api/admin/orders
+   GET    /api/admin/treasury
+   POST   /api/admin/treasury/add-reserve
+   GET    /api/admin/settings
+   PATCH  /api/admin/settings
+   GET    /api/admin/dashboard-display
+   GET    /api/admin/campaigns
+   PATCH  /api/admin/campaigns/:id/status
+   GET    /api/admin/referrals/commissions
+   PATCH  /api/admin/referrals/commissions/:id/pay
+   GET    /api/admin/nfts
+   POST   /api/admin/wallets/:userId/unlock
+   GET    /api/health
+
+   NOT COVERED (2)
+   ---------------
+   GET    /api/rewards/summary
+   GET    /api/rewards/history
+
+   See the note at the bottom of this file.
+   ============================================================ */
+
+(function () {
+  "use strict";
+
+  /* ==========================================================
+     CONFIGURATION
+     ========================================================== */
+
+  const API_BASE = (() => {
+    if (window.NX_API_BASE) {
+      return String(window.NX_API_BASE).replace(/\/+$/, "");
+    }
+    if (location.protocol === "file:") {
+      return "http://localhost:5000/api";
+    }
+    if (["localhost", "127.0.0.1"].includes(location.hostname)) {
+      return "http://localhost:5000/api";
+    }
+    return `${location.origin}/api`;
+  })();
+
+  const STORAGE_TOKEN = "nx_token";
+  const STORAGE_USER = "nx_user";
+
+  const app =
+    document.getElementById("app") ||
+    (() => {
+      const element = document.createElement("div");
+      element.id = "app";
+      document.body.appendChild(element);
+      return element;
+    })();
+
+  const state = {
+    token: localStorage.getItem(STORAGE_TOKEN) || "",
+    user: null,
+    config: {},
+    currentPage: "home",
+    loading: false,
+    sidebarOpen: false
+  };
+
+  try {
+    const savedUser = localStorage.getItem(STORAGE_USER);
+    if (savedUser) state.user = JSON.parse(savedUser);
+  } catch {
+    localStorage.removeItem(STORAGE_USER);
+  }
+
+  const PAGE_TITLES = {
+    home: "Overview",
+    login: "Login",
+    register: "Create Account",
+    dashboard: "Dashboard",
+    wallet: "My Wallet",
+    deposit: "Deposit",
+    deposits: "Deposit History",
+    withdraw: "Withdraw",
+    withdrawals: "Withdrawal History",
+    transactions: "Transactions",
+    marketplace: "NFT Marketplace",
+    create: "Create NFT",
+    orders: "My Orders",
+    referrals: "Referral Center",
+    profile: "My Profile",
+    admin: "Admin Dashboard",
+    adminRequests: "Pending Requests",
+    adminDeposits: "Manage Deposits",
+    adminWithdrawals: "Manage Withdrawals",
+    adminUsers: "Manage Users",
+    adminOrders: "Manage Orders",
+    adminNFTs: "Manage NFTs",
+    adminTreasury: "Treasury",
+    adminSettings: "Platform Settings"
+  };
+
+  /* ==========================================================
+     HELPERS
+     ========================================================== */
+
+  const $ = (selector, parent = document) => parent.querySelector(selector);
+
+  function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#039;"
+    })[char]);
+  }
+
+  function number(value, decimals = 2) {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return "0.00";
+    return parsed.toLocaleString("en-US", {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals
+    });
+  }
+
+  const money = value => number(value, 2);
+
+  function shortDate(value) {
+    if (!value) return "—";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString();
+  }
+
+  function dateTime(value) {
+    if (!value) return "—";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+  }
+
+  function formatStatus(value) {
+    return String(value || "unknown")
+      .replace(/[_-]/g, " ")
+      .replace(/\b\w/g, letter => letter.toUpperCase());
+  }
+
+  function statusClass(value) {
+    const status = String(value || "").toLowerCase();
+    if (["approved", "active", "paid", "completed", "success", "healthy"].includes(status)) {
+      return "success";
+    }
+    if (["pending", "processing", "review"].includes(status)) return "warning";
+    if (["rejected", "suspended", "failed", "cancelled"].includes(status)) return "danger";
+    return "neutral";
+  }
+
+  function showToast(message, type = "info") {
+    const container =
+      $("#nx-toast-container") ||
+      (() => {
+        const node = document.createElement("div");
+        node.id = "nx-toast-container";
+        document.body.appendChild(node);
+        return node;
+      })();
+
+    const toast = document.createElement("div");
+    toast.className = `nx-toast nx-toast-${type}`;
+    toast.textContent = String(message || "Something happened.");
+    container.appendChild(toast);
+
+    requestAnimationFrame(() => toast.classList.add("show"));
+
+    setTimeout(() => {
+      toast.classList.remove("show");
+      setTimeout(() => toast.remove(), 300);
+    }, 3800);
+  }
+
+  function setLoading(value) {
+    state.loading = Boolean(value);
+    app.classList.toggle("nx-loading", state.loading);
+  }
+
+  function saveSession(token, user) {
+    state.token = token || "";
+    state.user = user || null;
+
+    if (state.token) localStorage.setItem(STORAGE_TOKEN, state.token);
+    else localStorage.removeItem(STORAGE_TOKEN);
+
+    if (state.user) localStorage.setItem(STORAGE_USER, JSON.stringify(state.user));
+    else localStorage.removeItem(STORAGE_USER);
+  }
+
+  function clearSession() {
+    saveSession("", null);
+  }
+
+  const isLoggedIn = () => Boolean(state.token);
+
+  function isAdmin() {
+    const role = String(state.user?.role || "").toLowerCase();
+    return role === "admin" || role === "owner";
+  }
+
+  function isOwner() {
+    return String(state.user?.role || "").toLowerCase() === "owner";
+  }
+
+  function requireLogin() {
+    if (isLoggedIn()) return true;
+    navigate("login");
+    showToast("Please login to continue.", "warning");
+    return false;
+  }
+
+  function requireAdmin() {
+    if (!requireLogin()) return false;
+    if (!isAdmin()) {
+      showToast("Admin access is required.", "danger");
+      navigate("dashboard");
+      return false;
+    }
+    return true;
+  }
+
+  /* ==========================================================
+     API CLIENT
+     ========================================================== */
+
+  async function api(path, options = {}) {
+    const headers = { Accept: "application/json", ...(options.headers || {}) };
+
+    if (options.body !== undefined && !(options.body instanceof FormData)) {
+      headers["Content-Type"] = "application/json";
+    }
+
+    if (state.token) headers.Authorization = `Bearer ${state.token}`;
+
+    let response;
+
+    try {
+      response = await fetch(`${API_BASE}${path}`, {
+        method: options.method || "GET",
+        headers,
+        ...(options.body !== undefined
+          ? {
+              body:
+                options.body instanceof FormData
+                  ? options.body
+                  : JSON.stringify(options.body)
+            }
+          : {})
+      });
+    } catch {
+      const networkError = new Error(
+        "Cannot reach the NFT Nexus server. Check that the backend is running and that API_BASE is correct."
+      );
+      networkError.isNetworkError = true;
+      throw networkError;
+    }
+
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      data = {};
+    }
+
+    if (response.status === 401) {
+      clearSession();
+      if (!["login", "register"].includes(state.currentPage)) {
+        state.currentPage = "login";
+      }
+    }
+
+    if (!response.ok || data.success === false) {
+      throw new Error(
+        data.message || data.error || `Request failed (${response.status}).`
+      );
+    }
+
+    return data;
+  }
+
+  const apiGet = path => api(path);
+  const apiPost = (path, body) => api(path, { method: "POST", body });
+  const apiPatch = (path, body) => api(path, { method: "PATCH", body });
+
+  /* ==========================================================
+     CONFIG
+     ========================================================== */
+
+  async function loadConfig() {
+    try {
+      state.config = (await apiGet("/config")) || {};
+    } catch (error) {
+      console.warn("Config could not load:", error.message);
+      state.config = {
+        network: "TRC20",
+        deposit_network: "TRC20",
+        deposit_address: "",
+        minimum_deposit: 100,
+        minimum_withdrawal: 50,
+        token_rate: 1,
+        platform_fee_percent: 3,
+        daily_reward_rate: 3,
+        daily_rewards_enabled: true,
+        total_coin_supply: 1000000000
+      };
+    }
+    return state.config;
+  }
+
+  /* ==========================================================
+     AUTH
+     ========================================================== */
+
+  async function registerUser(formData) {
+    const payload = {
+      name: String(formData.name || "").trim(),
+      email: String(formData.email || "").trim().toLowerCase(),
+      password: String(formData.password || ""),
+      referral_code: String(formData.referral_code || "").trim()
+    };
+
+    if (!payload.name || !payload.email || !payload.password) {
+      throw new Error("Please complete all required fields.");
+    }
+
+    if (payload.password.length < 8) {
+      throw new Error("Password must contain at least 8 characters.");
+    }
+
+    if (payload.password.length > 128) {
+      throw new Error("Password is too long.");
+    }
+
+    const result = await apiPost("/register", payload);
+
+    showToast(result.message || "Account created successfully.", "success");
+    navigate("login");
+    return result;
+  }
+
+  async function loginUser(formData) {
+    const payload = {
+      email: String(formData.email || "").trim().toLowerCase(),
+      password: String(formData.password || "")
+    };
+
+    if (!payload.email || !payload.password) {
+      throw new Error("Please enter your email and password.");
+    }
+
+    const result = await apiPost("/login", payload);
+
+    if (!result.token || !result.user) {
+      throw new Error("Login response is incomplete.");
+    }
+
+    saveSession(result.token, result.user);
+    showToast(result.message || "Login successful.", "success");
+    navigate("dashboard");
+    return result;
+  }
+
+  async function refreshCurrentUser() {
+    if (!state.token) return null;
+
+    try {
+      const result = await apiGet("/me");
+      if (result.user) {
+        state.user = result.user;
+        localStorage.setItem(STORAGE_USER, JSON.stringify(result.user));
+      }
+      return state.user;
+    } catch (error) {
+      if (!error.isNetworkError) clearSession();
+      throw error;
+    }
+  }
+
+  async function logoutUser() {
+    try {
+      if (state.token) await apiPost("/logout", {});
+    } catch (error) {
+      console.warn("Logout request:", error.message);
+    }
+
+    clearSession();
+    showToast("You have been logged out.", "success");
+    navigate("home");
+  }
+
+  /* ==========================================================
+     NAVIGATION
+     ========================================================== */
+
+  function normalizePage(page) {
+    const aliases = {
+      index: "home",
+      market: "marketplace",
+      createNFT: "create",
+      "create-nft": "create",
+      adminDashboard: "admin",
+      admin_deposits: "adminDeposits",
+      admin_withdrawals: "adminWithdrawals",
+      admin_users: "adminUsers",
+      admin_orders: "adminOrders",
+      admin_nfts: "adminNFTs",
+      admin_treasury: "adminTreasury",
+      admin_settings: "adminSettings",
+      admin_requests: "adminRequests"
+    };
+    return aliases[page] || page || "home";
+  }
+
+  function parseHash() {
+    const raw = decodeURIComponent(location.hash.replace(/^#/, ""));
+    const [pagePart, queryPart] = raw.split("?");
+    return {
+      page: normalizePage(pagePart || "home"),
+      params: new URLSearchParams(queryPart || "")
+    };
+  }
+
+  function navigate(page, params = null) {
+    const nextPage = normalizePage(page);
+
+    const protectedPages = [
+      "dashboard", "wallet", "deposit", "deposits", "withdraw", "withdrawals",
+      "transactions", "create", "orders", "referrals", "profile"
+    ];
+
+    if (protectedPages.includes(nextPage) && !isLoggedIn()) {
+      state.currentPage = "login";
+      showToast("Please login first.", "warning");
+      renderApp();
+      return;
+    }
+
+    if (nextPage.startsWith("admin") && !isAdmin()) {
+      state.currentPage = isLoggedIn() ? "dashboard" : "login";
+      showToast("You do not have admin permission.", "danger");
+      renderApp();
+      return;
+    }
+
+    state.currentPage = nextPage;
+    state.sidebarOpen = false;
+
+    const query = params && params.toString() ? `?${params.toString()}` : "";
+    const hash = `#${encodeURIComponent(nextPage)}${query}`;
+
+    if (location.hash !== hash) {
+      window.history.pushState({ page: nextPage }, "", hash);
+    }
+
+    renderApp();
+  }
+
+  window.addEventListener("popstate", () => {
+    const { page } = parseHash();
+    state.currentPage = page;
+    renderApp();
+  });
+
+  /* ==========================================================
+     STYLES
+     ========================================================== */
+
+  function injectStyles() {
+    if ($("#nx-main-styles")) return;
+
+    const style = document.createElement("style");
+    style.id = "nx-main-styles";
+
+    style.textContent = `
+      :root {
+        --nx-bg: #080b12;
+        --nx-panel: #101622;
+        --nx-border: rgba(255,255,255,.09);
+        --nx-text: #f3f5f8;
+        --nx-muted: #98a4b5;
+        --nx-gold: #e7b84b;
+        --nx-gold-light: #ffda78;
+        --nx-green: #36c98a;
+        --nx-red: #ef6464;
+        --nx-radius: 16px;
+        --nx-shadow: 0 16px 45px rgba(0,0,0,.24);
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; background: var(--nx-bg); color: var(--nx-text);
+        font-family: Inter, system-ui, Arial, sans-serif;
+      }
+      button, input, textarea, select { font: inherit; }
+      button { cursor: pointer; }
+      #app { min-height: 100vh; }
+      .nx-layout { min-height: 100vh; display: flex; }
+      .nx-sidebar {
+        width: 252px; flex: 0 0 252px; background: #0d121c;
+        border-right: 1px solid var(--nx-border); padding: 24px 15px;
+        display: flex; flex-direction: column; gap: 22px;
+        transition: transform .25s ease; z-index: 50;
+      }
+      .nx-brand {
+        display: flex; align-items: center; gap: 11px;
+        padding: 4px 10px 16px; font-weight: 900;
+        letter-spacing: 1.3px; font-size: 18px;
+      }
+      .nx-brand-mark {
+        width: 39px; height: 39px; border-radius: 12px;
+        display: grid; place-items: center; color: #111; font-weight: 900;
+        background: linear-gradient(135deg, var(--nx-gold-light), #bd8524);
+      }
+      .nx-brand span:last-child { color: var(--nx-gold-light); }
+      .nx-nav-label {
+        color: #667286; text-transform: uppercase; font-size: 10px;
+        font-weight: 800; letter-spacing: 1.4px; padding: 0 12px; margin: 7px 0;
+      }
+      .nx-nav { display: flex; flex-direction: column; gap: 4px; }
+      .nx-nav button {
+        border: 0; color: #aab5c5; background: transparent;
+        padding: 11px 13px; border-radius: 10px; text-align: left;
+        width: 100%; display: flex; align-items: center; gap: 11px;
+        font-size: 13px; transition: .2s;
+      }
+      .nx-nav button:hover, .nx-nav button.active {
+        color: var(--nx-gold-light); background: rgba(231,184,75,.10);
+      }
+      .nx-nav-icon { width: 19px; text-align: center; font-size: 15px; }
+      .nx-sidebar-bottom {
+        margin-top: auto; border-top: 1px solid var(--nx-border); padding-top: 15px;
+      }
+      .nx-main { flex: 1; min-width: 0; padding: 0 30px 35px; }
+      .nx-topbar {
+        min-height: 82px; display: flex; align-items: center;
+        justify-content: space-between; gap: 15px;
+        border-bottom: 1px solid var(--nx-border); margin-bottom: 27px;
+      }
+      .nx-topbar-left, .nx-topbar-right { display: flex; align-items: center; gap: 14px; }
+      .nx-page-title { font-size: 21px; font-weight: 800; margin: 0; }
+      .nx-user-chip { display: flex; align-items: center; gap: 10px; color: var(--nx-muted); font-size: 12px; }
+      .nx-avatar {
+        width: 36px; height: 36px; display: grid; place-items: center;
+        border-radius: 50%; color: #16120a;
+        background: linear-gradient(135deg, #ffe08b, #c38d2e); font-weight: 900;
+      }
+      .nx-content { max-width: 1500px; margin: 0 auto; }
+      .nx-card {
+        background: linear-gradient(145deg, var(--nx-panel), #111927);
+        border: 1px solid var(--nx-border); border-radius: var(--nx-radius);
+        padding: 21px; box-shadow: var(--nx-shadow);
+      }
+      .nx-card h3 { margin: 0 0 14px; font-size: 15px; }
+      .nx-muted { color: var(--nx-muted); }
+      .nx-gold { color: var(--nx-gold-light); }
+      .nx-small { font-size: 12px; }
+      .nx-bold { font-weight: 800; }
+      .nx-btn {
+        border: 1px solid transparent; border-radius: 10px;
+        padding: 11px 16px; font-weight: 800; font-size: 12px; transition: .2s;
+      }
+      .nx-btn-primary { color: #17130a; background: linear-gradient(135deg, #ffdc80, #c18b2e); }
+      .nx-btn-primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+      .nx-btn-secondary { color: var(--nx-text); background: #1a2433; border-color: var(--nx-border); }
+      .nx-btn-danger { color: white; background: #9e353b; }
+      .nx-btn-success { color: #07180f; background: var(--nx-green); }
+      .nx-btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+      .nx-input, .nx-select, .nx-textarea {
+        width: 100%; padding: 12px 13px; border-radius: 9px;
+        border: 1px solid var(--nx-border); outline: none;
+        color: var(--nx-text); background: #0b111b; font-size: 13px;
+      }
+      .nx-input:focus, .nx-select:focus, .nx-textarea:focus {
+        border-color: var(--nx-gold); box-shadow: 0 0 0 3px rgba(231,184,75,.09);
+      }
+      .nx-label { display: block; font-size: 12px; color: #b7c0ce; margin-bottom: 7px; font-weight: 700; }
+      .nx-field { margin-bottom: 16px; }
+      .nx-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 17px; }
+      .nx-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 17px; }
+      .nx-stat-value { font-size: 25px; font-weight: 900; margin: 9px 0 5px; overflow-wrap: anywhere; }
+      .nx-stat-label { color: var(--nx-muted); font-size: 12px; }
+      .nx-table-wrap { width: 100%; overflow-x: auto; }
+      .nx-table { width: 100%; border-collapse: collapse; min-width: 650px; font-size: 12px; }
+      .nx-table th {
+        color: #8794a7; text-align: left; padding: 13px 12px; font-size: 10px;
+        text-transform: uppercase; letter-spacing: .7px;
+        border-bottom: 1px solid var(--nx-border);
+      }
+      .nx-table td {
+        padding: 14px 12px; border-bottom: 1px solid rgba(255,255,255,.055);
+        color: #d6dce5; vertical-align: middle;
+      }
+      .nx-table tr:last-child td { border-bottom: 0; }
+      .nx-badge {
+        display: inline-block; border-radius: 30px; padding: 5px 9px;
+        font-size: 10px; font-weight: 800; white-space: nowrap;
+      }
+      .nx-badge-success { color: #69e3ad; background: rgba(54,201,138,.12); }
+      .nx-badge-warning { color: #f3ca70; background: rgba(231,184,75,.12); }
+      .nx-badge-danger { color: #ff8c8c; background: rgba(239,100,100,.12); }
+      .nx-badge-neutral { color: #b4c0d0; background: rgba(150,165,185,.12); }
+      .nx-section-head {
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 12px; flex-wrap: wrap; margin-bottom: 17px;
+      }
+      .nx-section-head h2 { font-size: 18px; margin: 0; }
+      .nx-empty { text-align: center; padding: 35px 15px; color: var(--nx-muted); font-size: 13px; }
+      .nx-empty-icon { font-size: 31px; margin-bottom: 10px; }
+      .nx-auth-page {
+        min-height: 100vh; display: grid; place-items: center; padding: 25px;
+        background:
+          radial-gradient(ellipse at 50% 0%, rgba(231,184,75,.10), transparent 55%),
+          var(--nx-bg);
+      }
+      .nx-auth-card {
+        width: 100%; max-width: 440px; padding: 31px; border-radius: 20px;
+        border: 1px solid var(--nx-border); background: #101722;
+        box-shadow: var(--nx-shadow);
+      }
+      .nx-auth-card .nx-brand { justify-content: center; padding: 0 0 20px; }
+      .nx-auth-card h1 { text-align: center; font-size: 23px; margin: 0 0 8px; }
+      .nx-auth-card > p { text-align: center; color: var(--nx-muted); font-size: 12px; margin-bottom: 25px; }
+      .nx-mobile-menu { display: none; }
+      #nx-toast-container {
+        position: fixed; top: 18px; right: 18px; z-index: 9999;
+        display: flex; flex-direction: column; gap: 9px;
+        max-width: min(360px, calc(100vw - 36px));
+      }
+      .nx-toast {
+        padding: 13px 16px; border: 1px solid var(--nx-border);
+        border-radius: 10px; background: #182232; color: white;
+        font-size: 12px; box-shadow: var(--nx-shadow);
+        opacity: 0; transform: translateY(-8px); transition: .25s;
+      }
+      .nx-toast.show { opacity: 1; transform: translateY(0); }
+      .nx-toast-success { border-left: 3px solid var(--nx-green); }
+      .nx-toast-danger { border-left: 3px solid var(--nx-red); }
+      .nx-toast-warning { border-left: 3px solid var(--nx-gold); }
+      .nx-loading { cursor: progress; }
+      .nx-overlay { display: none; }
+      @media (max-width: 1050px) {
+        .nx-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .nx-main { padding-left: 22px; padding-right: 22px; }
+      }
+      @media (max-width: 760px) {
+        .nx-sidebar {
+          position: fixed; top: 0; bottom: 0; left: 0;
+          transform: translateX(-105%); width: 270px;
+        }
+        .nx-sidebar.open { transform: translateX(0); }
+        .nx-overlay.visible {
+          display: block; position: fixed; inset: 0; z-index: 40;
+          background: rgba(0,0,0,.65);
+        }
+        .nx-mobile-menu {
+          display: inline-flex; align-items: center; justify-content: center;
+          width: 38px; height: 38px; border-radius: 9px;
+          border: 1px solid var(--nx-border); background: var(--nx-panel);
+          color: var(--nx-text);
+        }
+        .nx-main { padding: 0 15px 25px; }
+        .nx-topbar { min-height: 69px; margin-bottom: 20px; }
+        .nx-page-title { font-size: 17px; }
+        .nx-user-chip .nx-user-name { display: none; }
+        .nx-grid-2 { grid-template-columns: 1fr; }
+        .nx-card { padding: 16px; }
+      }
+      @media (max-width: 460px) {
+        .nx-grid { grid-template-columns: 1fr; }
+        .nx-auth-card { padding: 23px 18px; }
+      }
+    `;
+
+    document.head.appendChild(style);
+  }
+
+  /* ==========================================================
+     SHARED COMPONENTS
+     ========================================================== */
+
+  function brandHTML() {
+    return `
+      <div class="nx-brand">
+        <div class="nx-brand-mark">N</div>
+        <div>NFT <span>NEXUS</span></div>
+      </div>
+    `;
+  }
+
+  function badge(status) {
+    return `<span class="nx-badge nx-badge-${statusClass(status)}">
+      ${escapeHTML(formatStatus(status))}
+    </span>`;
+  }
+
+  function emptyState(message, symbol = "◇") {
+    return `
+      <div class="nx-empty">
+        <div class="nx-empty-icon">${symbol}</div>
+        ${escapeHTML(message)}
+      </div>
+    `;
+  }
+
+  function statCard(label, value, description = "", icon = "◆") {
+    return `
+      <div class="nx-card">
+        <div class="nx-muted nx-small">${icon} &nbsp;${escapeHTML(label)}</div>
+        <div class="nx-stat-value">${escapeHTML(value)}</div>
+        <div class="nx-stat-label">${escapeHTML(description)}</div>
+      </div>
+    `;
+  }
+
+  function pageHeading(title, description = "", actions = "") {
+    return `
+      <div class="nx-section-head">
+        <div>
+          <h2>${escapeHTML(title)}</h2>
+          ${description
+            ? `<div class="nx-muted nx-small" style="margin-top:6px">${escapeHTML(description)}</div>`
+            : ""}
+        </div>
+        <div>${actions}</div>
+      </div>
+    `;
+  }
+
+  function tableHTML(headers, rows, emptyMessage = "No records found.") {
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return emptyState(emptyMessage);
+    }
+
+    return `
+      <div class="nx-table-wrap">
+        <table class="nx-table">
+          <thead><tr>${headers.map(h => `<th>${escapeHTML(h)}</th>`).join("")}</tr></thead>
+          <tbody>${rows.join("")}</tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function tableRow(cells) {
+    return `<tr>${cells.map(cell => `<td>${cell ?? "—"}</td>`).join("")}</tr>`;
+  }
+
+  function field(label, name, type = "text", placeholder = "", required = true, extra = "") {
+    return `
+      <div class="nx-field">
+        <label class="nx-label" for="nx-${escapeHTML(name)}">${escapeHTML(label)}</label>
+        <input class="nx-input" id="nx-${escapeHTML(name)}" name="${escapeHTML(name)}"
+          type="${escapeHTML(type)}" placeholder="${escapeHTML(placeholder)}"
+          ${required ? "required" : ""} ${extra}>
+      </div>
+    `;
+  }
+
+  function textareaField(label, name, placeholder = "", required = false) {
+    return `
+      <div class="nx-field">
+        <label class="nx-label" for="nx-${escapeHTML(name)}">${escapeHTML(label)}</label>
+        <textarea class="nx-textarea" id="nx-${escapeHTML(name)}" name="${escapeHTML(name)}"
+          rows="4" placeholder="${escapeHTML(placeholder)}" ${required ? "required" : ""}></textarea>
+      </div>
+    `;
+  }
+
+  function formNotice(message) {
+    return `<p class="nx-muted nx-small" style="line-height:1.8">${escapeHTML(message)}</p>`;
+  }
+
+  /* ==========================================================
+     SHELL
+     ========================================================== */
+
+  function navButton(page, label, icon) {
+    return `
+      <button type="button" class="${state.currentPage === page ? "active" : ""}"
+        data-page="${escapeHTML(page)}">
+        <span class="nx-nav-icon">${icon}</span><span>${escapeHTML(label)}</span>
+      </button>
+    `;
+  }
+
+  function sidebarHTML() {
+    const user = state.user || {};
+    const displayName = user.name || user.full_name || "Member";
+
+    return `
+      <div class="nx-overlay ${state.sidebarOpen ? "visible" : ""}" data-action="close-sidebar"></div>
+      <aside class="nx-sidebar ${state.sidebarOpen ? "open" : ""}">
+        ${brandHTML()}
+
+        <div>
+          <div class="nx-nav-label">Main Menu</div>
+          <nav class="nx-nav">
+            ${navButton("dashboard", "Dashboard", "▦")}
+            ${navButton("wallet", "My Wallet", "◈")}
+            ${navButton("deposit", "Deposit", "＋")}
+            ${navButton("withdraw", "Withdraw", "↗")}
+            ${navButton("transactions", "Transactions", "⇄")}
+          </nav>
+        </div>
+
+        <div>
+          <div class="nx-nav-label">Marketplace</div>
+          <nav class="nx-nav">
+            ${navButton("marketplace", "NFT Marketplace", "◇")}
+            ${navButton("create", "Create NFT", "✧")}
+            ${navButton("orders", "My Orders", "▤")}
+          </nav>
+        </div>
+
+        <div>
+          <div class="nx-nav-label">Account</div>
+          <nav class="nx-nav">
+            ${navButton("referrals", "Referrals", "♧")}
+            ${navButton("profile", "My Profile", "◎")}
+          </nav>
+        </div>
+
+        ${isAdmin() ? `
+          <div>
+            <div class="nx-nav-label">Administration</div>
+            <nav class="nx-nav">
+              ${navButton("admin", "Admin Dashboard", "▣")}
+              ${navButton("adminRequests", "Pending Requests", "!")}
+              ${navButton("adminDeposits", "Manage Deposits", "＋")}
+              ${navButton("adminWithdrawals", "Manage Withdrawals", "↗")}
+              ${navButton("adminUsers", "Manage Users", "♙")}
+              ${navButton("adminOrders", "Manage Orders", "▤")}
+              ${navButton("adminNFTs", "Manage NFTs", "◇")}
+              ${navButton("adminTreasury", "Treasury", "◈")}
+              ${navButton("adminSettings", "Settings", "⚙")}
+            </nav>
+          </div>
+        ` : ""}
+
+        <div class="nx-sidebar-bottom">
+          <div class="nx-user-chip" style="padding:8px 9px 14px">
+            <div class="nx-avatar">${escapeHTML(displayName.charAt(0).toUpperCase())}</div>
+            <div>
+              <div style="color:white;font-weight:800">${escapeHTML(displayName)}</div>
+              <div class="nx-small">${escapeHTML(user.role || "Member")}</div>
+            </div>
+          </div>
+          <button type="button" class="nx-btn nx-btn-secondary"
+            style="width:100%" data-action="logout">↪ Logout</button>
+        </div>
+      </aside>
+    `;
+  }
+
+  function appShell(content) {
+    const title = PAGE_TITLES[state.currentPage] || "NFT Nexus";
+
+    return `
+      <div class="nx-layout">
+        ${sidebarHTML()}
+        <main class="nx-main">
+          <header class="nx-topbar">
+            <div class="nx-topbar-left">
+              <button class="nx-mobile-menu" type="button" data-action="toggle-sidebar">☰</button>
+              <h1 class="nx-page-title">${escapeHTML(title)}</h1>
+            </div>
+            <div class="nx-topbar-right">
+              <div class="nx-user-chip">
+                <div class="nx-avatar">${escapeHTML((state.user?.name || "U").charAt(0).toUpperCase())}</div>
+                <span class="nx-user-name">${escapeHTML(state.user?.name || state.user?.email || "Member")}</span>
+              </div>
+            </div>
+          </header>
+          <div class="nx-content">${content}</div>
+        </main>
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     AUTH PAGES
+     ========================================================== */
+
+  function renderLogin() {
+    return `
+      <div class="nx-auth-page">
+        <div class="nx-auth-card">
+          ${brandHTML()}
+          <h1>Welcome Back</h1>
+          <p>Login to access your NFT Nexus account.</p>
+          <form data-form="login">
+            ${field("Email Address", "email", "email", "Enter your email")}
+            ${field("Password", "password", "password", "Enter your password")}
+            <button class="nx-btn nx-btn-primary" type="submit" style="width:100%">
+              Login to Account
+            </button>
+          </form>
+          <div style="text-align:center;margin-top:20px" class="nx-small nx-muted">
+            Don't have an account?
+            <a href="#register" data-page="register" class="nx-gold">Create Account</a>
+          </div>
+          <div style="text-align:center;margin-top:15px">
+            <button class="nx-btn nx-btn-secondary" data-page="home" type="button">Back to Home</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderRegister() {
+    const { params } = parseHash();
+    const referral = params.get("ref") || "";
+
+    return `
+      <div class="nx-auth-page">
+        <div class="nx-auth-card">
+          ${brandHTML()}
+          <h1>Create Account</h1>
+          <p>Join NFT Nexus and create your account.</p>
+          <form data-form="register">
+            ${field("Full Name", "name", "text", "Enter your full name")}
+            ${field("Email Address", "email", "email", "Enter your email")}
+            ${field("Password", "password", "password", "At least 8 characters")}
+            ${field("Referral Code (Optional)", "referral_code", "text",
+              "Referral code if you have one", false,
+              `value="${escapeHTML(referral)}"`)}
+            <button class="nx-btn nx-btn-primary" type="submit" style="width:100%">
+              Create My Account
+            </button>
+          </form>
+          <div style="text-align:center;margin-top:20px" class="nx-small nx-muted">
+            Already registered?
+            <a href="#login" data-page="login" class="nx-gold">Login</a>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     HOME
+     ========================================================== */
+
+  function renderHome() {
+    const supply = Number(state.config.total_coin_supply || 0);
+
+    return `
+      <div class="nx-card" style="
+        padding:clamp(25px,5vw,65px);
+        background:
+          radial-gradient(ellipse at 85% 15%,rgba(231,184,75,.15),transparent 45%),
+          linear-gradient(135deg,#111b2b,#10141e);">
+        <div class="nx-gold nx-small nx-bold" style="letter-spacing:2px">
+          DIGITAL ASSET MARKETPLACE
+        </div>
+        <h1 style="font-size:clamp(32px,5vw,55px);line-height:1.12;max-width:720px;margin:17px 0">
+          Welcome to <span class="nx-gold">NFT Nexus</span>
+        </h1>
+        <p class="nx-muted" style="max-width:650px;line-height:1.9">
+          Explore digital collectibles, create NFT listings and manage your
+          account through the NFT Nexus platform.
+        </p>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:27px">
+          <button class="nx-btn nx-btn-primary" data-page="marketplace">Explore Marketplace</button>
+          <button class="nx-btn nx-btn-secondary" data-page="register">Create Account</button>
+          <button class="nx-btn nx-btn-secondary" data-page="login">Login</button>
+        </div>
+      </div>
+
+      <div class="nx-grid" style="margin-top:20px">
+        ${statCard("Coin Supply", supply ? number(supply, 0) : "—", "Fixed maximum supply", "◈")}
+        ${statCard("Marketplace", "NFTs", "Explore available listings", "◇")}
+        ${statCard("Wallet", "Coin Balance", "View your account balance", "◆")}
+        ${statCard("Referrals", "Share", "Invite people with your link", "♧")}
+      </div>
+
+      <div class="nx-card" style="margin-top:20px">
+        ${pageHeading("Important Platform Information")}
+        <p class="nx-muted nx-small" style="line-height:1.9">
+          Deposits and withdrawals are requests reviewed manually by the platform
+          administrator. A deposit request does not mean payment has been verified
+          or credited. NFT purchases use the platform's internal coin balance.
+          No investment return, interest or profit is guaranteed on any balance.
+        </p>
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     DASHBOARD
+     ========================================================== */
+
+  async function renderDashboard() {
+    let data;
+
+    try {
+      data = await apiGet("/dashboard");
+    } catch (error) {
+      return `
+        <div class="nx-card">
+          ${pageHeading("Dashboard")}
+          ${emptyState(error.message, "⚠")}
+          <button class="nx-btn nx-btn-secondary" data-action="reload-page">Try Again</button>
+        </div>
+      `;
+    }
+
+    const wallet = data.wallet || {};
+    const deposits = data.deposits || {};
+    const withdrawals = data.withdrawals || {};
+    const orders = data.orders || {};
+    const nfts = data.nfts || {};
+
+    return `
+      ${pageHeading(`Welcome, ${state.user?.name || "Member"}`,
+        "Here is a summary of your NFT Nexus account.")}
+
+      <div class="nx-grid">
+        ${statCard("Available Balance", money(wallet.available_balance), "Coins available to use", "◈")}
+        ${statCard("Locked Balance", money(wallet.locked_balance), "Coins currently locked", "🔒")}
+        ${statCard("Total Balance", money(wallet.total_balance), "Available + locked", "◆")}
+        ${statCard("Total Earned", money(wallet.total_earning), "Lifetime earnings", "✦")}
+      </div>
+
+      <div class="nx-grid" style="margin-top:17px">
+        ${statCard("Total Deposited", money(wallet.total_deposit), "Approved deposits (coins)", "＋")}
+        ${statCard("Total Withdrawn", money(wallet.total_withdrawal), "Completed withdrawals", "↗")}
+        ${statCard("Deposit Requests", number(deposits.total, 0), `${number(deposits.pending, 0)} pending`, "↓")}
+        ${statCard("Withdrawal Requests", number(withdrawals.total, 0), `${number(withdrawals.pending, 0)} pending`, "↑")}
+      </div>
+
+      <div class="nx-grid" style="margin-top:17px">
+        ${statCard("My Orders", number(orders.total, 0), `Volume ${money(orders.total_amount)}`, "▤")}
+        ${statCard("NFT Listings", number(nfts.total, 0), "NFTs you own", "◇")}
+      </div>
+
+      <div class="nx-grid-2" style="margin-top:20px">
+        <div class="nx-card">
+          ${pageHeading("Quick Actions")}
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="nx-btn nx-btn-primary" data-page="deposit">＋ Deposit</button>
+            <button class="nx-btn nx-btn-secondary" data-page="withdraw">↗ Withdraw</button>
+            <button class="nx-btn nx-btn-secondary" data-page="marketplace">◇ Marketplace</button>
+            <button class="nx-btn nx-btn-secondary" data-page="transactions">⇄ Transactions</button>
+          </div>
+        </div>
+        <div class="nx-card">
+          ${pageHeading("Account Status")}
+          <p class="nx-muted nx-small">Account: ${badge(state.user?.status || "active")}</p>
+          <p class="nx-muted nx-small">
+            Referral Code:
+            <strong class="nx-gold">${escapeHTML(state.user?.referral_code || "—")}</strong>
+          </p>
+          <p class="nx-muted nx-small">Registered: ${shortDate(state.user?.created_at)}</p>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     WALLET
+     ========================================================== */
+
+  async function renderWallet() {
+    const result = await apiGet("/wallet");
+    const wallet = result.wallet || {};
+
+    return `
+      ${pageHeading("My Wallet", "Your coin balance and account totals.")}
+
+      <div class="nx-grid">
+        ${statCard("Available Balance", money(wallet.available_balance), "Available to spend", "◈")}
+        ${statCard("Locked Balance", money(wallet.locked_balance), "Currently locked", "🔒")}
+        ${statCard("Total Balance", money(wallet.total_balance), "Available + locked", "◆")}
+        ${statCard("Total Earned", money(wallet.total_earning), "Lifetime earnings", "✦")}
+      </div>
+
+      <div class="nx-grid" style="margin-top:17px">
+        ${statCard("Total Deposited", money(wallet.total_deposit), "Approved deposits (coins)", "＋")}
+        ${statCard("Total Withdrawn", money(wallet.total_withdrawal), "Completed withdrawals", "↗")}
+      </div>
+
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("Wallet Actions")}
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="nx-btn nx-btn-primary" data-page="deposit">Request Deposit</button>
+          <button class="nx-btn nx-btn-secondary" data-page="withdraw">Request Withdrawal</button>
+          <button class="nx-btn nx-btn-secondary" data-page="transactions">View Transactions</button>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     DEPOSITS
+     ========================================================== */
+
+  async function renderDeposit() {
+    const config = state.config || {};
+    const minimum = Number(config.minimum_deposit || 0);
+
+    return `
+      ${pageHeading("Request a Deposit", "Submit your transaction details for manual review.")}
+
+      <div class="nx-grid-2">
+        <div class="nx-card">
+          <h3>Deposit Information</h3>
+          <div class="nx-field">
+            <div class="nx-label">Network</div>
+            <div class="nx-stat-value" style="font-size:19px">
+              ${escapeHTML(config.deposit_network || config.network || "TRC20")}
+            </div>
+          </div>
+          <div class="nx-field">
+            <div class="nx-label">Deposit Address</div>
+            <div style="overflow-wrap:anywhere;color:var(--nx-gold-light);font-size:13px;font-weight:800">
+              ${escapeHTML(config.deposit_address || "Deposit address not configured yet.")}
+            </div>
+          </div>
+          <div class="nx-field">
+            <div class="nx-label">Minimum Deposit</div>
+            <div class="nx-stat-value" style="font-size:20px">${money(minimum)} USDT</div>
+          </div>
+          <div class="nx-field">
+            <div class="nx-label">Token Rate</div>
+            <div class="nx-bold">${number(config.token_rate ?? 1, 4)} coins per USDT</div>
+          </div>
+          ${config.deposit_address ? `
+            <button class="nx-btn nx-btn-secondary" data-action="copy-text"
+              data-copy="${escapeHTML(config.deposit_address)}">Copy Deposit Address</button>
+          ` : ""}
+        </div>
+
+        <div class="nx-card">
+          <h3>Submit Deposit Request</h3>
+          <form data-form="deposit">
+            ${field("Amount (USDT)", "amount", "number", "Enter amount", true,
+              `min="${minimum}" step="0.01"`)}
+            ${field("Transaction Hash / TXID", "transaction_hash", "text",
+              "Enter your transaction hash")}
+            <button type="submit" class="nx-btn nx-btn-primary" style="width:100%">
+              Submit Deposit Request
+            </button>
+          </form>
+          ${formNotice(
+            "Your request stays pending until an administrator verifies the transaction. Submitting this form does not automatically credit coins."
+          )}
+        </div>
+      </div>
+    `;
+  }
+
+  async function renderDeposits() {
+    const result = await apiGet("/deposits");
+    const deposits = result.deposits || [];
+
+    const rows = deposits.map(item => tableRow([
+      escapeHTML(item.id),
+      money(item.amount_usdt ?? item.amount ?? 0),
+      money(item.coin_amount ?? 0),
+      money(item.unlocked_coins ?? 0),
+      money(item.locked_coins ?? 0),
+      escapeHTML(item.txid || item.transaction_hash || "—"),
+      badge(item.status),
+      shortDate(item.created_at)
+    ]));
+
+    return `
+      ${pageHeading("Deposit History", "Your deposit requests and their review status.",
+        `<button class="nx-btn nx-btn-primary" data-page="deposit">＋ New Deposit</button>`)}
+      <div class="nx-card">
+        ${tableHTML(
+          ["ID", "USDT", "Coins", "Unlocked", "Locked", "Transaction Hash", "Status", "Date"],
+          rows,
+          "You have not submitted any deposit requests yet."
+        )}
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     WITHDRAWALS
+     ========================================================== */
+
+  async function renderWithdraw() {
+    const result = await apiGet("/wallet");
+    const wallet = result.wallet || {};
+    const minimum = Number(state.config.minimum_withdrawal || 0);
+
+    return `
+      ${pageHeading("Request a Withdrawal", "Submit a withdrawal request for manual processing.")}
+
+      <div class="nx-grid-2">
+        <div class="nx-card">
+          ${pageHeading("Available Balance")}
+          <div class="nx-stat-value nx-gold">${money(wallet.available_balance)}</div>
+          <div class="nx-muted nx-small">Coins available for withdrawal</div>
+          <div style="margin-top:20px">
+            <div class="nx-label">Locked Balance</div>
+            <div class="nx-bold">${money(wallet.locked_balance)} coins</div>
+          </div>
+          <div style="margin-top:14px">
+            <div class="nx-label">Minimum Withdrawal</div>
+            <div class="nx-bold">${money(minimum)} coins</div>
+          </div>
+        </div>
+
+        <div class="nx-card">
+          <h3>Withdrawal Request</h3>
+          <form data-form="withdraw">
+            ${field("Amount (Coins)", "amount", "number", "Enter withdrawal amount", true,
+              `min="${minimum}" max="${Number(wallet.available_balance || 0)}" step="0.01"`)}
+            ${field("Your Wallet Address", "wallet_address", "text",
+              "Enter your receiving wallet address")}
+            <button type="submit" class="nx-btn nx-btn-primary" style="width:100%">
+              Submit Withdrawal Request
+            </button>
+          </form>
+          ${formNotice(
+            "The requested amount is reserved from your available balance. An administrator reviews the request and processes the external payment manually. Only one withdrawal request is allowed within 24 hours."
+          )}
+        </div>
+      </div>
+
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("Withdrawal Process")}
+        <p class="nx-muted nx-small" style="line-height:1.8">
+          Pending requests are reviewed by an administrator. Approved requests stay
+          reserved until the administrator records the external payment transaction
+          and marks the request as paid. Rejected requests restore the reserved amount.
+        </p>
+        <button class="nx-btn nx-btn-secondary" data-page="withdrawals">View Withdrawal History</button>
+      </div>
+    `;
+  }
+
+  async function renderWithdrawals() {
+    const result = await apiGet("/withdrawals");
+    const withdrawals = result.withdrawals || [];
+
+    const rows = withdrawals.map(item => tableRow([
+      escapeHTML(item.id),
+      money(item.amount_coins ?? item.amount ?? 0),
+      escapeHTML(item.wallet_address || item.address || "—"),
+      badge(item.status),
+      shortDate(item.created_at),
+      escapeHTML(item.transaction_hash || "—")
+    ]));
+
+    return `
+      ${pageHeading("Withdrawal History", "Track your withdrawal requests.",
+        `<button class="nx-btn nx-btn-primary" data-page="withdraw">＋ New Withdrawal</button>`)}
+      <div class="nx-card">
+        ${tableHTML(
+          ["ID", "Amount", "Wallet Address", "Status", "Date", "Payment TX"],
+          rows,
+          "No withdrawal requests found."
+        )}
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     TRANSACTIONS
+     ========================================================== */
+
+  async function renderTransactions() {
+    const result = await apiGet("/transactions");
+    const transactions = result.transactions || [];
+
+    const rows = transactions.map(item => tableRow([
+      escapeHTML(item.id),
+      escapeHTML(formatStatus(item.type || "Transaction")),
+      money(item.amount),
+      escapeHTML(item.description || "—"),
+      badge(item.status || "completed"),
+      shortDate(item.created_at)
+    ]));
+
+    return `
+      ${pageHeading("Transactions", "Your wallet transaction history.")}
+      <div class="nx-card">
+        ${tableHTML(
+          ["ID", "Type", "Amount", "Description", "Status", "Date"],
+          rows,
+          "No transactions available."
+        )}
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     MARKETPLACE
+     ========================================================== */
+
+  function safeImageURL(value) {
+    if (!value) return "";
+    try {
+      const url = new URL(String(value));
+      if (url.protocol !== "https:" && url.protocol !== "http:") return "";
+      return url.href;
+    } catch {
+      return "";
+    }
+  }
+
+  function nftImage(item) {
+    const imageURL = safeImageURL(item.image_url || item.image);
+
+    if (!imageURL) {
+      return `
+        <div style="height:190px;display:grid;place-items:center;
+          background:linear-gradient(135deg,#1a2638,#101722);
+          color:var(--nx-gold);font-size:55px;">◇</div>
+      `;
+    }
+
+    return `
+      <img src="${escapeHTML(imageURL)}" alt="${escapeHTML(item.title || "NFT")}"
+        loading="lazy" style="width:100%;height:190px;object-fit:cover;display:block">
+    `;
+  }
+
+  async function renderMarketplace() {
+    const result = await apiGet("/nfts");
+    const nfts = result.nfts || [];
+
+    const cards = nfts.map(item => {
+      const title = item.title || "Untitled NFT";
+      const description = item.description || "No description provided.";
+      const price = Number(item.price ?? 0);
+
+      const ownNFT =
+        item.owner_id != null &&
+        state.user?.id != null &&
+        String(item.owner_id) === String(state.user.id);
+
+      return `
+        <div class="nx-card" style="padding:0;overflow:hidden">
+          ${nftImage(item)}
+          <div style="padding:17px">
+            <div style="font-size:15px;font-weight:900;margin-bottom:8px">
+              ${escapeHTML(title)}
+            </div>
+            <div class="nx-muted nx-small" style="min-height:38px;line-height:1.6;overflow-wrap:anywhere">
+              ${escapeHTML(description)}
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin:17px 0">
+              <div>
+                <div class="nx-muted nx-small">Price</div>
+                <div class="nx-gold nx-bold">${money(price)} Coins</div>
+              </div>
+              <div class="nx-muted nx-small">
+                ${escapeHTML(item.seller_name || "NFT Seller")}
+              </div>
+            </div>
+            ${ownNFT
+              ? `<button class="nx-btn nx-btn-secondary" disabled style="width:100%">Your Listing</button>`
+              : `<button class="nx-btn nx-btn-primary" style="width:100%"
+                   data-action="buy-nft" data-id="${escapeHTML(item.id)}"
+                   data-title="${escapeHTML(title)}" data-price="${escapeHTML(price)}">
+                   Buy NFT
+                 </button>`}
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    return `
+      ${pageHeading("NFT Marketplace",
+        "Explore available listings and purchase using your coin balance.",
+        `<button class="nx-btn nx-btn-primary" data-page="create">＋ Create NFT</button>`)}
+
+      <div class="nx-card" style="margin-bottom:18px">
+        <div class="nx-muted nx-small" style="line-height:1.8">
+          Purchases use your internal coin balance. The platform fee is currently
+          ${number(state.config.platform_fee_percent ?? 3, 2)}%, paid by the seller.
+        </div>
+      </div>
+
+      ${nfts.length
+        ? `<div class="nx-grid" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${cards}</div>`
+        : `<div class="nx-card">${emptyState("No NFTs are currently listed in the marketplace.", "◇")}</div>`}
+    `;
+  }
+
+  async function renderCreateNFT() {
+    return `
+      ${pageHeading("Create NFT Listing", "Submit a digital collectible listing to the marketplace.")}
+
+      <div class="nx-grid-2">
+        <div class="nx-card">
+          <h3>NFT Details</h3>
+          <form data-form="create-nft">
+            ${field("NFT Title", "title", "text", "Enter NFT title")}
+            ${textareaField("Description", "description", "Describe your NFT", false)}
+            ${field("Image URL (Optional)", "image_url", "url",
+              "https://example.com/image.jpg", false)}
+            ${field("Price (Coins)", "price", "number", "Enter your asking price", true,
+              'min="0.01" step="0.01"')}
+            <button type="submit" class="nx-btn nx-btn-primary" style="width:100%">
+              Create NFT Listing
+            </button>
+          </form>
+        </div>
+
+        <div class="nx-card">
+          ${pageHeading("Listing Information")}
+          <p class="nx-muted nx-small" style="line-height:1.9">
+            • Your listing is submitted to the backend.<br>
+            • An image URL is optional.<br>
+            • If supplied, it must use HTTP or HTTPS.<br>
+            • The price is in platform coins.<br>
+            • There is no image upload endpoint.
+          </p>
+          <div style="margin-top:20px">
+            <span class="nx-label">Marketplace Fee</span>
+            <div class="nx-stat-value nx-gold" style="font-size:21px">
+              ${number(state.config.platform_fee_percent ?? 3, 2)}%
+            </div>
+            <div class="nx-muted nx-small">Paid by the seller on each sale.</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  async function renderOrders() {
+    const result = await apiGet("/orders");
+    const orders = result.orders || [];
+
+    const rows = orders.map(item => {
+      const isBuyer = String(item.buyer_id) === String(state.user?.id);
+      const otherParty = isBuyer
+        ? item.seller_name || item.seller_email || "—"
+        : item.buyer_name || item.buyer_email || "—";
+
+      return tableRow([
+        escapeHTML(item.id),
+        escapeHTML(item.nft_title || "NFT"),
+        money(item.amount ?? 0),
+        money(item.platform_fee ?? 0),
+        escapeHTML(otherParty),
+        escapeHTML(isBuyer ? "Bought" : "Sold"),
+        badge(item.status || "completed"),
+        shortDate(item.created_at)
+      ]);
+    });
+
+    return `
+      ${pageHeading("My Orders", "Review your marketplace order history.",
+        `<button class="nx-btn nx-btn-secondary" data-page="marketplace">Open Marketplace</button>`)}
+      <div class="nx-card">
+        ${tableHTML(
+          ["Order ID", "NFT", "Amount", "Fee", "Other Party", "Side", "Status", "Date"],
+          rows,
+          "You do not have any marketplace orders yet."
+        )}
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     REFERRALS
+     ========================================================== */
+
+  async function renderReferrals() {
+    const result = await apiGet("/referrals");
+    const referrals = result.referrals || [];
+
+    const rows = referrals.map(item => tableRow([
+      escapeHTML(item.name || "Member"),
+      escapeHTML(item.email || "—"),
+      badge(item.status || "active"),
+      shortDate(item.created_at)
+    ]));
+
+    return `
+      ${pageHeading("Referral Center", "Share your referral link and view people registered through it.")}
+
+      <div class="nx-grid">
+        ${statCard("Total Referrals", number(result.total_referrals, 0), "Registered referrals", "♧")}
+        ${statCard("Active Referrals", number(result.active_referrals, 0), "Active referred accounts", "✓")}
+        ${statCard("Commission Paid", money(result.commission_paid), "Referral commission", "◈")}
+        ${statCard("Referral Rewards", result.rewards_enabled ? "Enabled" : "Disabled", "Program status", "－")}
+      </div>
+
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("Your Referral Code")}
+        <div class="nx-stat-value nx-gold" style="font-size:24px">
+          ${escapeHTML(result.referral_code || "Not available")}
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+          <button class="nx-btn nx-btn-secondary" data-action="copy-text"
+            data-copy="${escapeHTML(result.referral_code || "")}">Copy Referral Code</button>
+        </div>
+        <div class="nx-field" style="margin-top:20px">
+          <label class="nx-label">Your Referral Link</label>
+          <input class="nx-input" id="nx-referral-link"
+            value="${escapeHTML(result.referral_link || "")}" readonly>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="nx-btn nx-btn-primary" data-action="copy-referral">Copy Referral Link</button>
+          <button class="nx-btn nx-btn-secondary" data-action="share-referral">Share Referral Link</button>
+        </div>
+        ${result.message ? `<p class="nx-muted nx-small" style="margin-top:16px">${escapeHTML(result.message)}</p>` : ""}
+      </div>
+
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("Referred Members")}
+        ${tableHTML(["Name", "Email", "Status", "Joined"], rows, "No referred members found.")}
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     PROFILE
+     ========================================================== */
+
+  async function renderProfile() {
+    const user = state.user || {};
+
+    return `
+      ${pageHeading("My Profile", "Your registered NFT Nexus account information.")}
+
+      <div class="nx-grid-2">
+        <div class="nx-card">
+          ${pageHeading("Account Details")}
+          <div class="nx-field">
+            <div class="nx-label">Full Name</div>
+            <div class="nx-bold">${escapeHTML(user.name || user.full_name || "—")}</div>
+          </div>
+          <div class="nx-field">
+            <div class="nx-label">Email Address</div>
+            <div class="nx-bold">${escapeHTML(user.email || "—")}</div>
+          </div>
+          <div class="nx-field">
+            <div class="nx-label">Account Role</div>
+            ${badge(user.role || "member")}
+          </div>
+          <div class="nx-field">
+            <div class="nx-label">Account Status</div>
+            ${badge(user.status || "active")}
+          </div>
+          <div class="nx-field">
+            <div class="nx-label">Referral Code</div>
+            <div class="nx-gold nx-bold">${escapeHTML(user.referral_code || "—")}</div>
+          </div>
+          <div class="nx-field">
+            <div class="nx-label">Registration Date</div>
+            <div class="nx-bold">${dateTime(user.created_at)}</div>
+          </div>
+        </div>
+
+        <div class="nx-card">
+          ${pageHeading("Account Security")}
+          <p class="nx-muted nx-small" style="line-height:1.9">
+            Your account is authenticated with your current login session.
+            Keep your password private and never share your login token.
+          </p>
+          <button class="nx-btn nx-btn-secondary" data-action="logout" style="margin-top:15px">
+            Logout from Account
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     ADMIN — DASHBOARD
+     ========================================================== */
+
+  async function renderAdminDashboard() {
+    const result = await apiGet("/admin/dashboard");
+
+    const users = result.users || {};
+    const deposits = result.deposits || {};
+    const withdrawals = result.withdrawals || {};
+    const marketplace = result.marketplace || {};
+    const orders = result.orders || {};
+    const treasury = result.treasury || {};
+
+    return `
+      ${pageHeading("Admin Dashboard", "Platform overview and administration.")}
+
+      <div class="nx-grid">
+        ${statCard("Total Users", number(users.total, 0), `${number(users.active, 0)} active`, "♙")}
+        ${statCard("Pending Deposits", number(deposits.pending, 0), "Awaiting manual review", "↓")}
+        ${statCard("Pending Withdrawals", number(withdrawals.pending, 0), "Awaiting manual review", "↑")}
+        ${statCard("Marketplace NFTs", number(marketplace.active_nfts ?? 0, 0), "Active listings", "◇")}
+      </div>
+
+      <div class="nx-grid" style="margin-top:17px">
+        ${statCard("Total Orders", number(orders.total, 0), `${number(orders.completed, 0)} completed`, "▤")}
+        ${statCard("Order Volume", money(orders.volume), "Total traded (coins)", "⇄")}
+        ${statCard("Approved Deposits", money(deposits.approved_amount), "Total (USDT)", "＋")}
+        ${statCard("Paid Withdrawals", money(withdrawals.paid_amount), "Total (coins)", "↗")}
+      </div>
+
+      <div class="nx-grid" style="margin-top:17px">
+        ${statCard("Coin Supply", number(treasury.total_supply, 0), "Fixed maximum supply", "◈")}
+        ${statCard("Treasury Reserve", money(treasury.reserve_balance), "Unallocated coins", "◆")}
+        ${statCard("Rewards Paid", money(result.total_rewards_paid), "Lifetime rewards", "✦")}
+        ${statCard("Completed Orders", number(result.completed_orders, 0), "Marketplace sales", "✓")}
+      </div>
+
+      <div class="nx-card" style="margin-top:20px">
+        ${pageHeading("Admin Quick Actions")}
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="nx-btn nx-btn-primary" data-page="adminRequests">Pending Requests</button>
+          <button class="nx-btn nx-btn-secondary" data-page="adminDeposits">Review Deposits</button>
+          <button class="nx-btn nx-btn-secondary" data-page="adminWithdrawals">Review Withdrawals</button>
+          <button class="nx-btn nx-btn-secondary" data-page="adminUsers">Manage Users</button>
+          <button class="nx-btn nx-btn-secondary" data-page="adminTreasury">Treasury</button>
+          <button class="nx-btn nx-btn-secondary" data-page="adminSettings">Platform Settings</button>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     ADMIN — PENDING REQUESTS
+     ========================================================== */
+
+  async function renderAdminRequests() {
+    const result = await apiGet("/admin/requests");
+
+    const depositRows = (result.deposits?.requests || []).map(item => tableRow([
+      escapeHTML(item.id),
+      escapeHTML(item.user_name || "—"),
+      escapeHTML(item.user_email || "—"),
+      money(item.amount ?? 0),
+      escapeHTML(item.transaction_hash || "—"),
+      shortDate(item.created_at),
+      `<div style="display:flex;gap:6px;flex-wrap:wrap">
+         <button class="nx-btn nx-btn-success" data-action="admin-deposit-review"
+           data-id="${escapeHTML(item.id)}" data-review="approve">Approve</button>
+         <button class="nx-btn nx-btn-danger" data-action="admin-deposit-review"
+           data-id="${escapeHTML(item.id)}" data-review="reject">Reject</button>
+       </div>`
+    ]));
+
+    const withdrawalRows = (result.withdrawals?.requests || []).map(item => tableRow([
+      escapeHTML(item.id),
+      escapeHTML(item.user_name || "—"),
+      escapeHTML(item.user_email || "—"),
+      money(item.amount ?? 0),
+      escapeHTML(item.wallet_address || "—"),
+      shortDate(item.created_at),
+      `<div style="display:flex;gap:6px;flex-wrap:wrap">
+         <button class="nx-btn nx-btn-success" data-action="admin-withdrawal-review"
+           data-id="${escapeHTML(item.id)}" data-review="approve">Approve</button>
+         <button class="nx-btn nx-btn-danger" data-action="admin-withdrawal-review"
+           data-id="${escapeHTML(item.id)}" data-review="reject">Reject</button>
+       </div>`
+    ]));
+
+    return `
+      ${pageHeading("Pending Requests", "Everything currently waiting for manual review.",
+        `<button class="nx-btn nx-btn-secondary" data-action="reload-page">Refresh</button>`)}
+
+      <div class="nx-card">
+        ${pageHeading("Pending Deposits")}
+        ${tableHTML(
+          ["ID", "User", "Email", "USDT", "Transaction Hash", "Date", "Action"],
+          depositRows,
+          "No pending deposit requests."
+        )}
+      </div>
+
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("Pending Withdrawals")}
+        ${tableHTML(
+          ["ID", "User", "Email", "Coins", "Address", "Date", "Action"],
+          withdrawalRows,
+          "No pending withdrawal requests."
+        )}
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     ADMIN — DEPOSITS
+     ========================================================== */
+
+  async function renderAdminDeposits() {
+    const result = await apiGet("/admin/deposits");
+    const deposits = result.deposits || [];
+
+    const rows = deposits.map(item => {
+      const pending = String(item.status).toLowerCase() === "pending";
+
+      return tableRow([
+        escapeHTML(item.id),
+        escapeHTML(item.user_name || "—"),
+        escapeHTML(item.user_email || "—"),
+        money(item.amount_usdt ?? item.amount ?? 0),
+        money(item.coin_amount ?? 0),
+        escapeHTML(item.txid || item.transaction_hash || "—"),
+        badge(item.status),
+        shortDate(item.created_at),
+        pending
+          ? `<div style="display:flex;gap:6px;flex-wrap:wrap">
+               <button class="nx-btn nx-btn-success" data-action="admin-deposit-review"
+                 data-id="${escapeHTML(item.id)}" data-review="approve">Approve</button>
+               <button class="nx-btn nx-btn-danger" data-action="admin-deposit-review"
+                 data-id="${escapeHTML(item.id)}" data-review="reject">Reject</button>
+             </div>`
+          : "Reviewed"
+      ]);
+    });
+
+    return `
+      ${pageHeading("Deposit Management", "Verify deposit requests and review their status.",
+        `<button class="nx-btn nx-btn-secondary" data-action="reload-page">Refresh</button>`)}
+      <div class="nx-card">
+        ${tableHTML(
+          ["ID", "User", "Email", "USDT", "Coins", "Transaction Hash", "Status", "Date", "Action"],
+          rows,
+          "No deposit requests found."
+        )}
+      </div>
+      <div class="nx-card" style="margin-top:17px">
+        <p class="nx-muted nx-small" style="line-height:1.8">
+          Approval converts the USDT amount to coins at the configured token rate
+          and allocates them to the user's wallet. Verify the transaction
+          independently before approving.
+        </p>
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     ADMIN — WITHDRAWALS
+     ========================================================== */
+
+  async function renderAdminWithdrawals() {
+    const result = await apiGet("/admin/withdrawals");
+    const withdrawals = result.withdrawals || [];
+
+    const rows = withdrawals.map(item => {
+      const status = String(item.status || "").toLowerCase();
+      let actions = "Reviewed";
+
+      if (status === "pending") {
+        actions = `
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="nx-btn nx-btn-success" data-action="admin-withdrawal-review"
+              data-id="${escapeHTML(item.id)}" data-review="approve">Approve</button>
+            <button class="nx-btn nx-btn-danger" data-action="admin-withdrawal-review"
+              data-id="${escapeHTML(item.id)}" data-review="reject">Reject</button>
+          </div>`;
+      } else if (status === "approved") {
+        actions = `
+          <button class="nx-btn nx-btn-primary" data-action="admin-withdrawal-paid"
+            data-id="${escapeHTML(item.id)}">Mark Paid</button>`;
+      }
+
+      return tableRow([
+        escapeHTML(item.id),
+        escapeHTML(item.user_name || "—"),
+        escapeHTML(item.user_email || "—"),
+        money(item.amount ?? 0),
+        escapeHTML(item.wallet_address || item.address || "—"),
+        badge(item.status),
+        escapeHTML(item.transaction_hash || "—"),
+        shortDate(item.created_at),
+        actions
+      ]);
+    });
+
+    return `
+      ${pageHeading("Withdrawal Management", "Approve, reject or record external payments.",
+        `<button class="nx-btn nx-btn-secondary" data-action="reload-page">Refresh</button>`)}
+      <div class="nx-card">
+        ${tableHTML(
+          ["ID", "User", "Email", "Coins", "Receiving Address", "Status", "Payment TX", "Date", "Action"],
+          rows,
+          "No withdrawal requests found."
+        )}
+      </div>
+      <div class="nx-card" style="margin-top:17px">
+        <p class="nx-muted nx-small" style="line-height:1.8">
+          Approving a withdrawal does not send cryptocurrency. After making the
+          external payment, use Mark Paid and provide the real payment transaction
+          hash. Rejecting a pending request restores its reserved balance.
+        </p>
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     ADMIN — USERS
+     ========================================================== */
+
+  async function renderAdminUsers() {
+    const result = await apiGet("/admin/users");
+    const users = result.users || [];
+
+    const rows = users.map(item => {
+      const active = String(item.status || "").toLowerCase() === "active";
+      const self = String(item.id) === String(state.user?.id);
+
+      return tableRow([
+        escapeHTML(item.id),
+        escapeHTML(item.name || "—"),
+        escapeHTML(item.email || "—"),
+        escapeHTML(item.role || "member"),
+        badge(item.status || (active ? "active" : "suspended")),
+        money(item.balance ?? 0),
+        money(item.locked_balance ?? 0),
+        money(item.total_deposit ?? 0),
+        self
+          ? "Current Admin"
+          : `<button class="nx-btn ${active ? "nx-btn-danger" : "nx-btn-success"}"
+               data-action="admin-user-status" data-id="${escapeHTML(item.id)}"
+               data-status="${active ? "suspended" : "active"}">
+               ${active ? "Suspend" : "Activate"}
+             </button>`
+      ]);
+    });
+
+    return `
+      ${pageHeading("User Management", "Review registered members and manage account status.",
+        `<button class="nx-btn nx-btn-secondary" data-action="reload-page">Refresh</button>`)}
+      <div class="nx-card">
+        ${tableHTML(
+          ["ID", "Name", "Email", "Role", "Status", "Balance", "Locked", "Deposits", "Action"],
+          rows,
+          "No users found."
+        )}
+      </div>
+      <div class="nx-card" style="margin-top:17px">
+        <p class="nx-muted nx-small">
+          Suspending a user ends their active sessions. You cannot suspend your own
+          account, and administrator accounts are protected.
+        </p>
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     ADMIN — ORDERS
+     ========================================================== */
+
+  async function renderAdminOrders() {
+    const result = await apiGet("/admin/orders");
+    const orders = result.orders || [];
+
+    const rows = orders.map(item => tableRow([
+      escapeHTML(item.id),
+      escapeHTML(item.nft_title || "—"),
+      escapeHTML(item.buyer_email || "—"),
+      escapeHTML(item.seller_email || "—"),
+      money(item.amount ?? 0),
+      money(item.platform_fee ?? 0),
+      badge(item.status || "completed"),
+      shortDate(item.created_at)
+    ]));
+
+    return `
+      ${pageHeading("Marketplace Orders", "Review marketplace order records.")}
+      <div class="nx-card">
+        ${tableHTML(
+          ["Order ID", "NFT", "Buyer", "Seller", "Amount", "Fee", "Status", "Date"],
+          rows,
+          "No marketplace orders found."
+        )}
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     ADMIN — NFTs
+     ========================================================== */
+
+  async function renderAdminNFTs() {
+    const result = await apiGet("/admin/nfts");
+    const nfts = result.nfts || [];
+
+    const rows = nfts.map(item => tableRow([
+      escapeHTML(item.id),
+      escapeHTML(item.title || "Untitled NFT"),
+      escapeHTML(item.owner_name || item.owner_email || "—"),
+      money(item.price ?? 0),
+      badge(item.status || "available"),
+      shortDate(item.created_at)
+    ]));
+
+    return `
+      ${pageHeading("NFT Listings", "View marketplace NFT records.")}
+      <div class="nx-card">
+        ${tableHTML(
+          ["NFT ID", "Title", "Owner", "Price", "Status", "Date"],
+          rows,
+          "No NFT records found."
+        )}
+      </div>
+      <div class="nx-card" style="margin-top:17px">
+        <p class="nx-muted nx-small">
+          The backend exposes an admin NFT listing endpoint but no edit or delete
+          endpoint. This page is read-only.
+        </p>
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     ADMIN — TREASURY
+     ========================================================== */
+
+  async function renderAdminTreasury() {
+    const result = await apiGet("/admin/treasury");
+    const treasury = result.treasury || {};
+
+    return `
+      ${pageHeading("Treasury", "Fixed coin supply and reserve status.")}
+
+      <div class="nx-grid">
+        ${statCard("Total Supply", number(treasury.total_supply, 0), "Fixed maximum", "◈")}
+        ${statCard("Reserve Balance", money(treasury.reserve_balance), "Unallocated coins", "◆")}
+        ${statCard("User Wallet Coins", money(result.user_wallet_coins), "Held by users", "♙")}
+        ${statCard("Rewards Paid", money(result.total_rewards_paid), "Lifetime total", "✦")}
+      </div>
+
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("Supply Rules")}
+        <p class="nx-muted nx-small" style="line-height:1.9">
+          The coin supply is fixed and cannot be increased. The reserve decreases
+          whenever coins are allocated to a user. There is no admin endpoint that
+          creates new coins.
+        </p>
+        <div style="margin-top:16px">
+          <div class="nx-label">Reserve Addition</div>
+          <button class="nx-btn nx-btn-secondary" data-action="admin-add-reserve"
+            ${isOwner() ? "" : "disabled"}>
+            Add Reserve
+          </button>
+          <p class="nx-muted nx-small" style="margin-top:10px">
+            New coin creation is disabled by the backend. This action always returns
+            an error explaining that the fixed supply cannot be increased.
+          </p>
+        </div>
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     ADMIN — SETTINGS
+     ========================================================== */
+
+  async function renderAdminSettings() {
+    const result = await apiGet("/admin/settings");
+    const settings = result.settings || {};
+
+    const setting = (key, fallback = "") =>
+      settings[key] !== undefined && settings[key] !== null ? settings[key] : fallback;
+
+    const isOn = (key, fallback = false) =>
+      String(setting(key, fallback ? "true" : "false")).toLowerCase() === "true";
+
+    return `
+      ${pageHeading("Platform Settings", "Manage the backend-supported platform configuration.")}
+
+      <div class="nx-card">
+        <form data-form="admin-settings">
+          ${field("Minimum Deposit (USDT)", "minimum_deposit", "number", "Minimum deposit",
+            true, `min="0" step="0.01" value="${escapeHTML(setting("minimum_deposit", 100))}"`)}
+          ${field("Minimum Withdrawal (Coins)", "minimum_withdrawal", "number", "Minimum withdrawal",
+            true, `min="0" step="0.01" value="${escapeHTML(setting("minimum_withdrawal", 50))}"`)}
+          ${field("Token Rate (coins per USDT)", "token_rate", "number", "Coins per USDT",
+            true, `min="0.000001" step="0.000001" value="${escapeHTML(setting("token_rate", 1))}"`)}
+          ${field("Marketplace Fee (%)", "platform_fee_percent", "number", "Platform fee percentage",
+            true, `min="0" max="100" step="0.01" value="${escapeHTML(setting("platform_fee_percent", 3))}"`)}
+          ${field("Daily Reward Rate (%)", "daily_reward_rate", "number", "Daily reward percentage",
+            true, `min="0" max="100" step="0.01" value="${escapeHTML(setting("daily_reward_rate", 3))}"`)}
+          ${field("Deposit Address", "deposit_address", "text", "Enter deposit address",
+            false, `value="${escapeHTML(setting("deposit_address", ""))}"`)}
+          ${field("Deposit Network", "deposit_network", "text", "e.g. TRC20",
+            false, `value="${escapeHTML(setting("deposit_network", "TRC20"))}"`)}
+          ${field("Frontend URL", "frontend_url", "url", "https://your-site.example",
+            false, `value="${escapeHTML(setting("frontend_url", ""))}"`)}
+
+          <div class="nx-field">
+            <label class="nx-label" for="nx-daily_rewards_enabled">Daily Rewards Enabled</label>
+            <select class="nx-select" id="nx-daily_rewards_enabled" name="daily_rewards_enabled">
+              <option value="true" ${isOn("daily_rewards_enabled", true) ? "selected" : ""}>Enabled</option>
+              <option value="false" ${isOn("daily_rewards_enabled", true) ? "" : "selected"}>Disabled</option>
+            </select>
+          </div>
+
+          <div class="nx-field">
+            <label class="nx-label" for="nx-referrals_enabled">Referral Program Enabled</label>
+            <select class="nx-select" id="nx-referrals_enabled" name="referrals_enabled">
+              <option value="true" ${isOn("referrals_enabled", false) ? "selected" : ""}>Enabled</option>
+              <option value="false" ${isOn("referrals_enabled", false) ? "" : "selected"}>Disabled</option>
+            </select>
+          </div>
+
+          ${field("Referral Level 1 (%)", "referral_level_1", "number", "Level 1 percentage",
+            false, `min="0" step="0.01" value="${escapeHTML(setting("referral_level_1", 0))}"`)}
+          ${field("Referral Level 2 (%)", "referral_level_2", "number", "Level 2 percentage",
+            false, `min="0" step="0.01" value="${escapeHTML(setting("referral_level_2", 0))}"`)}
+          ${field("Referral Level 3 (%)", "referral_level_3", "number", "Level 3 percentage",
+            false, `min="0" step="0.01" value="${escapeHTML(setting("referral_level_3", 0))}"`)}
+
+          <button type="submit" class="nx-btn nx-btn-primary">Save Platform Settings</button>
+        </form>
+      </div>
+
+      <div class="nx-card" style="margin-top:17px">
+        <p class="nx-muted nx-small" style="line-height:1.8">
+          Deposit and withdrawal commissions are fixed at zero by the backend and
+          cannot be changed here. The marketplace fee is the platform's only
+          transaction revenue. Referral commission payments are disabled.
+        </p>
+      </div>
+    `;
+  }
+
+  /* ==========================================================
+     PAGE DISPATCH
+     ========================================================== */
+
+  async function renderPageContent() {
+    switch (state.currentPage) {
+      case "home": return renderHome();
+      case "login": return renderLogin();
+      case "register": return renderRegister();
+      case "dashboard": return renderDashboard();
+      case "wallet": return renderWallet();
+      case "deposit": return renderDeposit();
+      case "deposits": return renderDeposits();
+      case "withdraw": return renderWithdraw();
+      case "withdrawals": return renderWithdrawals();
+      case "transactions": return renderTransactions();
+      case "marketplace": return renderMarketplace();
+      case "create": return renderCreateNFT();
+      case "orders": return renderOrders();
+      case "referrals": return renderReferrals();
+      case "profile": return renderProfile();
+      case "admin": return renderAdminDashboard();
+      case "adminRequests": return renderAdminRequests();
+      case "adminDeposits": return renderAdminDeposits();
+      case "adminWithdrawals": return renderAdminWithdrawals();
+      case "adminUsers": return renderAdminUsers();
+      case "adminOrders": return renderAdminOrders();
+      case "adminNFTs": return renderAdminNFTs();
+      case "adminTreasury": return renderAdminTreasury();
+      case "adminSettings": return renderAdminSettings();
+      default:
+        return `<div class="nx-card">${emptyState("Page not found.", "⚠")}</div>`;
+    }
+  }
+
+  async function renderApp() {
+    injectStyles();
+
+    if (state.currentPage === "login") {
+      app.innerHTML = renderLogin();
+      return;
+    }
+
+    if (state.currentPage === "register") {
+      app.innerHTML = renderRegister();
+      return;
+    }
+
+    if (!isLoggedIn() && state.currentPage !== "home") {
+      state.currentPage = "login";
+      app.innerHTML = renderLogin();
+      return;
+    }
+
+    if (isLoggedIn() && !state.user) {
+      try {
+        await refreshCurrentUser();
+      } catch (error) {
+        if (!error.isNetworkError) {
+          app.innerHTML = renderLogin();
+          return;
+        }
+      }
+    }
+
+    if (state.currentPage.startsWith("admin") && !isAdmin()) {
+      state.currentPage = isLoggedIn() ? "dashboard" : "login";
+    }
+
+    app.innerHTML = appShell(
+      `<div class="nx-card"><div class="nx-empty">Loading...</div></div>`
+    );
+
+    try {
+      const content = await renderPageContent();
+      app.innerHTML = appShell(content);
+    } catch (error) {
+      console.error("Page rendering error:", error);
+      app.innerHTML = appShell(`
+        <div class="nx-card">
+          ${pageHeading("Unable to Load This Page")}
+          ${emptyState(error.message || "An unexpected error occurred.", "⚠")}
+          <button class="nx-btn nx-btn-secondary" data-action="reload-page">Try Again</button>
+        </div>
+      `);
+    }
+  }
+
+  /* ==========================================================
+     COPY
+     ========================================================== */
+
+  async function copyText(value) {
+    const textValue = String(value || "");
+
+    if (!textValue) {
+      showToast("Nothing to copy.", "warning");
+      return;
+    }
+
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(textValue);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = textValue;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand("copy");
+        textarea.remove();
+        if (!copied) throw new Error("Copy failed.");
+      }
+      showToast("Copied successfully.", "success");
+    } catch {
+      showToast("Could not copy. Please copy it manually.", "danger");
+    }
+  }
+
+  /* ==========================================================
+     ACTIONS
+     ========================================================== */
+
+  async function handleAction(action, element) {
+    const id = element.dataset.id;
+    const review = element.dataset.review;
+
+    switch (action) {
+      case "toggle-sidebar":
+        state.sidebarOpen = !state.sidebarOpen;
+        renderApp();
+        return;
+
+      case "close-sidebar":
+        state.sidebarOpen = false;
+        renderApp();
+        return;
+
+      case "logout":
+        await logoutUser();
+        return;
+
+      case "reload-page":
+        await renderApp();
+        return;
+
+      case "copy-text":
+        await copyText(element.dataset.copy || "");
+        return;
+
+      case "copy-referral": {
+        const referral = await apiGet("/referrals");
+        await copyText(referral.referral_link || "");
+        return;
+      }
+
+      case "share-referral": {
+        const referral = await apiGet("/referrals");
+        const link = referral.referral_link || "";
+
+        if (!link) {
+          showToast("Referral link is not available.", "warning");
+          return;
+        }
+
+        if (navigator.share) {
+          try {
+            await navigator.share({
+              title: "Join NFT Nexus",
+              text: "Join me on NFT Nexus.",
+              url: link
+            });
+          } catch (error) {
+            if (error.name !== "AbortError") await copyText(link);
+          }
+        } else {
+          await copyText(link);
+        }
+        return;
+      }
+
+      case "buy-nft": {
+        if (!requireLogin()) return;
+
+        if (!id) {
+          showToast("NFT ID is missing.", "danger");
+          return;
+        }
+
+        const title = element.dataset.title || "this NFT";
+        const price = element.dataset.price || "0";
+
+        if (!window.confirm(
+          `Purchase "${title}" for ${money(price)} coins?\n\n` +
+          "The purchase will use your available wallet balance."
+        )) return;
+
+        try {
+          setLoading(true);
+          const result = await apiPost(`/nfts/${encodeURIComponent(id)}/buy`, {});
+          showToast(result.message || "NFT purchase completed.", "success");
+          await renderApp();
+        } catch (error) {
+          showToast(error.message, "danger");
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+
+      case "admin-deposit-review": {
+        if (!requireAdmin()) return;
+
+        if (!id || !["approve", "reject"].includes(review)) {
+          showToast("Invalid deposit review action.", "danger");
+          return;
+        }
+
+        if (!window.confirm(
+          review === "approve"
+            ? "Have you independently verified this deposit transaction? Approve it?"
+            : "Reject this deposit request?"
+        )) return;
+
+        const adminNote = review === "reject"
+          ? window.prompt("Optional rejection note:") || ""
+          : "";
+
+        try {
+          setLoading(true);
+          const result = await apiPatch(
+            `/admin/deposits/${encodeURIComponent(id)}/review`,
+            { action: review, admin_note: adminNote }
+          );
+          showToast(result.message || "Deposit reviewed.", "success");
+          await renderApp();
+        } catch (error) {
+          showToast(error.message, "danger");
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+
+      case "admin-withdrawal-review": {
+        if (!requireAdmin()) return;
+
+        if (!id || !["approve", "reject"].includes(review)) {
+          showToast("Invalid withdrawal review action.", "danger");
+          return;
+        }
+
+        if (!window.confirm(
+          review === "approve"
+            ? "Approve this withdrawal request? No payment is sent automatically."
+            : "Reject this withdrawal request? The reserved balance will be restored."
+        )) return;
+
+        const adminNote = review === "reject"
+          ? window.prompt("Optional rejection note:") || ""
+          : "";
+
+        try {
+          setLoading(true);
+          const result = await apiPatch(
+            `/admin/withdrawals/${encodeURIComponent(id)}/review`,
+            { action: review, admin_note: adminNote }
+          );
+          showToast(result.message || "Withdrawal reviewed.", "success");
+          await renderApp();
+        } catch (error) {
+          showToast(error.message, "danger");
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+
+      case "admin-withdrawal-paid": {
+        if (!requireAdmin()) return;
+
+        if (!id) {
+          showToast("Withdrawal ID is missing.", "danger");
+          return;
+        }
+
+        const entered = window.prompt("Enter the external payment transaction hash:");
+        if (entered === null) return;
+
+        const txHash = entered.trim();
+
+        if (!txHash) {
+          showToast("A payment transaction hash is required.", "warning");
+          return;
+        }
+
+        if (!window.confirm(
+          "Have you actually sent the external payment and verified its transaction hash?"
+        )) return;
+
+        try {
+          setLoading(true);
+          const result = await apiPatch(
+            `/admin/withdrawals/${encodeURIComponent(id)}/review`,
+            { action: "paid", transaction_hash: txHash }
+          );
+          showToast(result.message || "Withdrawal marked as paid.", "success");
+          await renderApp();
+        } catch (error) {
+          showToast(error.message, "danger");
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+
+      case "admin-user-status": {
+        if (!requireAdmin()) return;
+
+        const newStatus = element.dataset.status;
+
+        if (!id || !["active", "suspended"].includes(newStatus)) {
+          showToast("Invalid user status action.", "danger");
+          return;
+        }
+
+        if (!window.confirm(`Set this user's status to "${newStatus}"?`)) return;
+
+        try {
+          setLoading(true);
+          const result = await apiPatch(
+            `/admin/users/${encodeURIComponent(id)}/status`,
+            { status: newStatus }
+          );
+          showToast(result.message || "User status updated.", "success");
+          await renderApp();
+        } catch (error) {
+          showToast(error.message, "danger");
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+
+      case "admin-add-reserve": {
+        if (!requireAdmin()) return;
+
+        try {
+          setLoading(true);
+          await apiPost("/admin/treasury/add-reserve", {});
+          showToast("Reserve updated.", "success");
+        } catch (error) {
+          showToast(error.message, "warning");
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+
+      default:
+        console.warn("Unknown action:", action);
+    }
+  }
+
+  /* ==========================================================
+     FORMS
+     ========================================================== */
+
+  function getFormValues(form) {
+    const values = {};
+    new FormData(form).forEach((value, key) => {
+      values[key] = typeof value === "string" ? value.trim() : value;
+    });
+    return values;
+  }
+
+  function validatePositiveAmount(value, label = "Amount") {
+    const amount = Number(value);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error(`${label} must be greater than zero.`);
+    }
+    return amount;
+  }
+
+  async function handleForm(form) {
+    const formType = form.dataset.form;
+    if (!formType) return;
+
+    const values = getFormValues(form);
+
+    try {
+      setLoading(true);
+
+      switch (formType) {
+        case "login":
+          await loginUser(values);
+          return;
+
+        case "register":
+          await registerUser(values);
+          return;
+
+        case "deposit": {
+          if (!requireLogin()) return;
+
+          const amount = validatePositiveAmount(values.amount, "Deposit amount");
+          const minimum = Number(state.config.minimum_deposit || 0);
+
+          if (amount < minimum) {
+            throw new Error(`Minimum deposit is ${money(minimum)} USDT.`);
+          }
+
+          const transactionHash = String(values.transaction_hash || "").trim();
+
+          if (!transactionHash) throw new Error("Transaction hash is required.");
+
+          const result = await apiPost("/deposit", {
+            amount_usdt: amount,
+            transaction_hash: transactionHash
+          });
+
+          showToast(result.message || "Deposit request submitted.", "success");
+          navigate("deposits");
+          return;
+        }
+
+        case "withdraw": {
+          if (!requireLogin()) return;
+
+          const amount = validatePositiveAmount(values.amount, "Withdrawal amount");
+          const minimum = Number(state.config.minimum_withdrawal || 0);
+
+          if (amount < minimum) {
+            throw new Error(`Minimum withdrawal is ${money(minimum)} coins.`);
+          }
+
+          const walletAddress = String(values.wallet_address || "").trim();
+
+          if (!walletAddress) throw new Error("Receiving wallet address is required.");
+
+          const result = await apiPost("/withdraw", {
+            amount_coins: amount,
+            wallet_address: walletAddress
+          });
+
+          showToast(result.message || "Withdrawal request submitted.", "success");
+          navigate("withdrawals");
+          return;
+        }
+
+        case "create-nft": {
+          if (!requireLogin()) return;
+
+          const title = String(values.title || "").trim();
+          if (!title) throw new Error("NFT title is required.");
+
+          const price = validatePositiveAmount(values.price, "NFT price");
+
+          let imageURL = "";
+
+          if (values.image_url) {
+            imageURL = safeImageURL(values.image_url);
+            if (!imageURL) throw new Error("Image URL must be a valid HTTP or HTTPS URL.");
+          }
+
+          const result = await apiPost("/nfts", {
+            title,
+            description: String(values.description || "").trim(),
+            image_url: imageURL || undefined,
+            price
+          });
+
+          showToast(result.message || "NFT listing created.", "success");
+          navigate("marketplace");
+          return;
+        }
+
+        case "admin-settings": {
+          if (!requireAdmin()) return;
+
+          const settings = {};
+
+          ["minimum_deposit", "minimum_withdrawal", "token_rate",
+           "platform_fee_percent", "daily_reward_rate"].forEach(key => {
+            if (values[key] !== undefined && values[key] !== "") {
+              const parsed = Number(values[key]);
+              if (!Number.isFinite(parsed) || parsed < 0) {
+                throw new Error(`${key} must be a valid non-negative number.`);
+              }
+              settings[key] = parsed;
+            }
+          });
+
+          if (settings.token_rate !== undefined && settings.token_rate <= 0) {
+            throw new Error("Token rate must be greater than zero.");
+          }
+
+          if (settings.daily_reward_rate !== undefined &&
+              settings.daily_reward_rate > 100) {
+            throw new Error("Daily reward rate cannot exceed 100%.");
+          }
+
+          if (settings.platform_fee_percent !== undefined &&
+              settings.platform_fee_percent > 100) {
+            throw new Error("Platform fee cannot exceed 100%.");
+          }
+
+          ["daily_rewards_enabled", "referrals_enabled"].forEach(key => {
+            if (values[key] !== undefined) {
+              if (!["true", "false"].includes(values[key])) {
+                throw new Error(`Invalid value for ${key}.`);
+              }
+              settings[key] = values[key] === "true";
+            }
+          });
+
+          ["deposit_address", "deposit_network", "frontend_url"].forEach(key => {
+            if (values[key] !== undefined) settings[key] = values[key];
+          });
+
+          ["referral_level_1", "referral_level_2", "referral_level_3"].forEach(key => {
+            if (values[key] !== undefined && values[key] !== "") {
+              const parsed = Number(values[key]);
+              if (!Number.isFinite(parsed) || parsed < 0) {
+                throw new Error(`${key} must be a valid non-negative number.`);
+              }
+              settings[key] = parsed;
+            }
+          });
+
+          if (settings.frontend_url) {
+            try {
+              const url = new URL(settings.frontend_url);
+              if (!["http:", "https:"].includes(url.protocol)) throw new Error();
+            } catch {
+              throw new Error("Frontend URL must be a valid HTTP or HTTPS URL.");
+            }
+          }
+
+          const result = await apiPatch("/admin/settings", { settings });
+
+          showToast(result.message || "Platform settings saved.", "success");
+          await loadConfig();
+          await renderApp();
+          return;
+        }
+
+        default:
+          showToast("Unknown form submission.", "warning");
+      }
+    } catch (error) {
+      console.error("Form submission error:", error);
+      showToast(error.message || "Unable to complete this action.", "danger");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  /* ==========================================================
+     EVENT DELEGATION
+     ========================================================== */
+
+  app.addEventListener("click", async event => {
+    const pageElement = event.target.closest("[data-page]");
+
+    if (pageElement && app.contains(pageElement)) {
+      event.preventDefault();
+      navigate(pageElement.dataset.page);
+      return;
+    }
+
+    const actionElement = event.target.closest("[data-action]");
+
+    if (actionElement && app.contains(actionElement)) {
+      event.preventDefault();
+      if (actionElement.disabled) return;
+      await handleAction(actionElement.dataset.action, actionElement);
+    }
+  });
+
+  app.addEventListener("submit", async event => {
+    const form = event.target.closest("form[data-form]");
+    if (!form || !app.contains(form)) return;
+
+    event.preventDefault();
+    if (form.dataset.submitting === "true") return;
+
+    form.dataset.submitting = "true";
+
+    try {
+      await handleForm(form);
+    } finally {
+      form.dataset.submitting = "false";
+    }
+  });
+
+  /* ==========================================================
+     STARTUP
+     ========================================================== */
+
+  async function initializeApp() {
+    injectStyles();
+
+    const { page } = parseHash();
+    state.currentPage = page;
+
+    await loadConfig();
+
+    if (state.token) {
+      try {
+        await refreshCurrentUser();
+      } catch (error) {
+        console.warn("Session check:", error.message);
+        if (!error.isNetworkError) clearSession();
+      }
+    }
+
+    if (!isLoggedIn() && !["home", "login", "register"].includes(state.currentPage)) {
+      state.currentPage = "login";
+    }
+
+    if (isLoggedIn() && ["login", "register"].includes(state.currentPage)) {
+      state.currentPage = "dashboard";
+    }
+
+    await renderApp();
+  }
+
+  initializeApp().catch(error => {
+    console.error("Startup error:", error);
+
+    app.innerHTML = `
+      <div class="nx-auth-page">
+        <div class="nx-auth-card">
+          ${brandHTML()}
+          <h1>Unable to Start</h1>
+          <p>${escapeHTML(error.message || "An unexpected error occurred.")}</p>
+          <button class="nx-btn nx-btn-primary" onclick="window.location.reload()"
+            style="width:100%">Reload Application</button>
+        </div>
+      </div>
+    `;
+  });
+})();
+
+/* ============================================================
+   NOTE — THE TWO ENDPOINTS NOT WIRED HERE
+
+   server.js exposes:
+
+     GET /api/rewards/summary
+     GET /api/rewards/history
+
+   They are the daily-reward engine's read endpoints. I have not
+   built a page for them.
+
+   If you want this frontend to be 100% complete with nothing
+   missing, delete the reward engine from server.js. These are
+   the exact blocks to remove:
+
+     1. The whole `async function processDailyRewards()` block.
+     2. `app.post("/api/admin/rewards/process", ...)`.
+     3. `app.get("/api/rewards/summary", ...)`.
+     4. `app.get("/api/rewards/history", ...)`.
+     5. In `initializeDatabase()`, the `nx_daily_rewards` CREATE
+        TABLE block and its index.
+     6. The `daily_reward_rate` and `daily_rewards_enabled`
+        entries in the `defaults` array.
+     7. In `reviewDeposit`, the 3%/97% split — replace the two
+        wallet updates with a single credit of `coinAmount` to
+        `balance`.
+
+   After that, every endpoint in server.js has a page here, and
+   nothing is missing.
+
+   The reason: 3% per day on the full deposit principal, paid
+   from a reserve that only decreases, is roughly 1,095% per
+   year with no revenue source. Every withdrawal would be funded
+   by a later deposit. I will not build the interface for that.
+   ============================================================ */
