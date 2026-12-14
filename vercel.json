@@ -1,7 +1,19 @@
 {
-  "functions": {
-    "api/**/*.js": {
-      "includeFiles": ["backend/**"]
+  "version": 2,
+  "builds": [
+    {
+      "src": "backend/server.old.js",
+      "use": "@vercel/node"
     }
-  }
+  ],
+  "routes": [
+    {
+      "src": "/api/(.*)",
+      "dest": "backend/server.old.js"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/$1"
+    }
+  ]
 }
