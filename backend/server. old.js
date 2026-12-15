@@ -2382,11 +2382,6 @@ async function startServer() {
     process.exit(1);
   }
 }
-
-startServer();
-if (require.main === module) {
-  startServer();
-}
 require("./nx-features")(app, {
   pool,
   authenticateToken,
@@ -2403,5 +2398,6 @@ require("./nx-features")(app, {
   TOTAL_COIN_SUPPLY
 });
 
-module.exports = app;
+startServer();
 
+module.exports = app;
