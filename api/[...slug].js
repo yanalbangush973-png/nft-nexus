@@ -2382,11 +2382,22 @@ async function startServer() {
     process.exit(1);
   }
 }
+require("../nx-features")(app, {
+  pool,
+  authenticateToken,
+  requireAdmin,
+  asyncHandler,
+  withTransaction,
+  addLedger,
+  getSetting,
+  setSetting,
+  positiveAmount,
+  cleanText,
+  pagination,
+  getWallet,
+  TOTAL_COIN_SUPPLY
+});
 
 startServer();
-if (require.main === module) {
-  startServer();
-}
 
 module.exports = app;
-
