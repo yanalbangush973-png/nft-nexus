@@ -2387,6 +2387,21 @@ startServer();
 if (require.main === module) {
   startServer();
 }
+require("./nx-features")(app, {
+  pool,
+  authenticateToken,
+  requireAdmin,
+  asyncHandler,
+  withTransaction,
+  addLedger,
+  getSetting,
+  setSetting,
+  positiveAmount,
+  cleanText,
+  pagination,
+  getWallet,
+  TOTAL_COIN_SUPPLY
+});
 
 module.exports = app;
 
