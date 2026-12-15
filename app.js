@@ -129,8 +129,12 @@
     adminOrders: "Manage Orders",
     adminNFTs: "Manage NFTs",
     adminTreasury: "Treasury",
-    adminSettings: "Platform Settings"
+       adminSettings: "Platform Settings",
+    adminBanners: "Banners & Promotions",
+    adminReferrals: "Referral Approvals",
+    adminMembership: "Membership Levels"
   };
+
 
   /* ==========================================================
      HELPERS
@@ -870,6 +874,10 @@
               ${navButton("adminOrders", "Manage Orders", "▤")}
               ${navButton("adminNFTs", "Manage NFTs", "◇")}
               ${navButton("adminTreasury", "Treasury", "◈")}
+                            ${navButton("adminReferrals", "Referral Approvals", "♧")}
+              ${navButton("adminMembership", "Membership Levels", "★")}
+              ${navButton("adminBanners", "Banners", "▣")}
+
               ${navButton("adminSettings", "Settings", "⚙")}
             </nav>
           </div>
@@ -2085,6 +2093,15 @@
       case "adminOrders": return renderAdminOrders();
       case "adminNFTs": return renderAdminNFTs();
       case "adminTreasury": return renderAdminTreasury();
+                case "adminReferrals":
+        return renderAdminReferrals();
+
+      case "adminMembership":
+        return renderAdminMembership();
+
+      case "adminBanners":
+        return renderAdminBanners();
+
       case "adminSettings": return renderAdminSettings();
       default:
         return `<div class="nx-card">${emptyState("Page not found.", "⚠")}</div>`;
