@@ -2300,6 +2300,21 @@ app.get(
     });
   })
 );
+require("../nx-features")(app, {
+  pool,
+  authenticateToken,
+  requireAdmin,
+  asyncHandler,
+  withTransaction,
+  addLedger,
+  getSetting,
+  setSetting,
+  positiveAmount,
+  cleanText,
+  pagination,
+  getWallet,
+  TOTAL_COIN_SUPPLY
+});
 
 /* ============================================================
    404 & ERROR HANDLING
@@ -2382,22 +2397,3 @@ async function startServer() {
     process.exit(1);
   }
 }
-require("../nx-features")(app, {
-  pool,
-  authenticateToken,
-  requireAdmin,
-  asyncHandler,
-  withTransaction,
-  addLedger,
-  getSetting,
-  setSetting,
-  positiveAmount,
-  cleanText,
-  pagination,
-  getWallet,
-  TOTAL_COIN_SUPPLY
-});
-
-startServer();
-
-module.exports = app;
