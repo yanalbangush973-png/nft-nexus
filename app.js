@@ -1649,10 +1649,11 @@
           <label class="nx-label">Your Referral Link</label>
           <input class="nx-input" id="nx-referral-link"
             value="${escapeHTML(result.referral_link || "")}" readonly>
-        </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
+               <div style="display:flex;gap:10px;flex-wrap:wrap">
           <button class="nx-btn nx-btn-primary" data-action="copy-referral">Copy Link</button>
+          <button class="nx-btn nx-btn-secondary" data-action="share-referral">Share Link</button>
         </div>
+
       </div>
 
       <div class="nx-card" style="margin-top:18px">
