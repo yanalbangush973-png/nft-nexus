@@ -1216,10 +1216,74 @@ app.patch(
     return reviewDeposit(req, res);
   })
 );
-
 /* ============================================================
    WITHDRAWALS
    ============================================================ */
+
+async function getWithdrawalContext(client, userId) {
+  const membership = await client.query(
+    `SELECT m.level,
+            l.name             AS level_name,
+            l.withdrawal_limit AS withdrawal_limit
+       FROM nx_user_memberships m
+       LEFT JOIN nx_membership_levels l ON l.level = m.level
+      WHERE m.user_id = $1
+      LIMIT 1`,
+    [userId]
+  );
+
+  let level = 1;
+  let levelName = null;
+  let limit = 500;
+
+  if (membership.rows.length) {
+    level = Number(membership.rows[0].level || 1);
+    levelName = membership.rows[0].level_name || null;
+    limit = Number(membership.rows[0].withdrawal_limit || 500);
+  } else {
+    const lvl = await client.query(
+      `SELECT name, withdrawal_limit
+         FROM nx_membership_levels
+        WHERE level = 1
+        LIMIT 1`
+    );
+    if (lvl.rows.length) {
+      levelName = lvl.rows[0].name || null;
+      limit = Number(lvl.rows[0].withdrawal_limit || 500);
+    }
+  }
+
+  const feePercent = Number(
+    await getSetting("withdrawal_fee_percent", "3", client)
+  );
+  const minWithdrawal = Number(
+    await getSetting("minimum_withdrawal", "30", client)
+  );
+  const processingHours = Number(
+    await getSetting("withdrawal_processing_hours", "24", client)
+  );
+  const onePending =
+    String(await getSetting("one_pending_withdrawal", "true", client)).toLowerCase() === "true";
+
+  return {
+    level,
+    levelName,
+    limit,
+    feePercent,
+    minWithdrawal,
+    processingHours,
+    onePending
+  };
+}
+
+app.get(
+  "/api/withdraw/limits",
+  authenticateToken,
+  asyncHandler(async (req, res) => {
+    const ctx = await getWithdrawalContext(pool, req.user.id);
+    res.json({ success: true, ...ctx });
+  })
+);
 
 app.post(
   "/api/withdraw",
@@ -1228,7 +1292,10 @@ app.post(
     const amount = positiveAmount(
       req.body.amount_coins || req.body.amount || req.body.amount_usdt
     );
-    const address = cleanText(req.body.wallet_address || req.body.address, 250);
+    const address = cleanText(
+      req.body.wallet_address || req.body.address,
+      250
+    );
 
     if (!amount || !address) {
       return res.status(400).json({
@@ -1237,34 +1304,45 @@ app.post(
       });
     }
 
-    const minimum = Number(await getSetting("minimum_withdrawal", "50"));
-
-    if (amount < minimum) {
-      return res.status(400).json({
-        success: false,
-        message: `Minimum withdrawal is ${minimum} coins.`
-      });
-    }
-
     const withdrawal = await withTransaction(async client => {
+      const ctx = await getWithdrawalContext(client, req.user.id);
+
+      if (amount < ctx.minWithdrawal) {
+        throw new Error(
+          `Minimum withdrawal is ${ctx.minWithdrawal} USDT.`
+        );
+      }
+
+      if (amount > ctx.limit) {
+        throw new Error(
+          `LV${ctx.level} single withdrawal limit is ${ctx.limit} USDT. Reduce the amount or upgrade your membership.`
+        );
+      }
+
+      if (ctx.onePending) {
+        const pending = await client.query(
+          `SELECT id FROM nx_withdrawals
+            WHERE user_id = $1
+              AND status = 'pending'
+            LIMIT 1`,
+          [req.user.id]
+        );
+
+        if (pending.rows.length) {
+          throw new Error(
+            "You already have a pending withdrawal. Please wait for it to be processed."
+          );
+        }
+      }
+
       const wallet = await getWallet(client, req.user.id);
 
       if (Number(wallet.balance) < amount) {
         throw new Error("Insufficient available coin balance.");
       }
 
-      const recent = await client.query(
-        `SELECT id FROM nx_withdrawals
-         WHERE user_id = $1
-           AND created_at > NOW() - INTERVAL '24 hours'
-           AND status IN ('pending', 'approved', 'paid')
-         LIMIT 1`,
-        [req.user.id]
-      );
-
-      if (recent.rows.length) {
-        throw new Error("Only one withdrawal request is allowed within 24 hours.");
-      }
+      const fee = Math.round(amount * ctx.feePercent) / 100;
+      const net = Math.round((amount - fee) * 100) / 100;
 
       await client.query(
         `UPDATE nx_wallets
@@ -1275,14 +1353,19 @@ app.post(
 
       const inserted = await client.query(
         `INSERT INTO nx_withdrawals
-           (user_id, amount, wallet_address, network, status)
-         VALUES ($1, $2, $3, $4, 'pending')
+           (user_id, amount, fee_amount, net_amount, wallet_address,
+            network, level_at_request, limit_at_request, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
          RETURNING *`,
         [
           req.user.id,
           amount,
+          fee,
+          net,
           address,
-          await getSetting("deposit_network", "TRC20", client)
+          await getSetting("deposit_network", "TRC20", client),
+          ctx.level,
+          ctx.limit
         ]
       );
 
@@ -1306,226 +1389,20 @@ app.post(
         String(inserted.rows[0].id)
       );
 
-      return inserted.rows[0];
+      return {
+        ...inserted.rows[0],
+        fee_percent: ctx.feePercent,
+        processing_hours: ctx.processingHours,
+        level: ctx.level,
+        limit: ctx.limit
+      };
     });
 
     res.status(201).json({
       success: true,
-      message: "Withdrawal request submitted for manual review.",
+      message: `Withdrawal request submitted. Processing time: ${withdrawal.processing_hours} hours.`,
       withdrawal
     });
-  })
-);
-
-app.get(
-  "/api/withdrawals",
-  authenticateToken,
-  asyncHandler(async (req, res) => {
-    const { limit, offset, page } = pagination(req);
-
-    const result = await pool.query(
-      `SELECT w.*,
-              w.wallet_address AS address,
-              w.amount AS amount_coins
-       FROM nx_withdrawals w
-       WHERE w.user_id = $1
-       ORDER BY w.created_at DESC
-       LIMIT $2 OFFSET $3`,
-      [req.user.id, limit, offset]
-    );
-
-    res.json({
-      success: true,
-      page,
-      withdrawals: result.rows,
-      requests: result.rows
-    });
-  })
-);
-
-async function reviewWithdrawal(req, res) {
-  const id = Number(req.params.id);
-  const action = String(req.body.action || req.body.status || "").toLowerCase();
-  const note = cleanText(req.body.admin_note || req.body.note, 500);
-  const txid = cleanText(req.body.transaction_hash || req.body.txid, 180);
-
-  if (!Number.isSafeInteger(id) || id <= 0) {
-    return res.status(400).json({
-      success: false,
-      message: "Invalid withdrawal ID."
-    });
-  }
-
-  if (!["approve", "approved", "reject", "rejected", "paid"].includes(action)) {
-    return res.status(400).json({
-      success: false,
-      message: "Invalid withdrawal action."
-    });
-  }
-
-  const result = await withTransaction(async client => {
-    const found = await client.query(
-      `SELECT * FROM nx_withdrawals WHERE id = $1 FOR UPDATE`,
-      [id]
-    );
-
-    if (!found.rows.length) throw new Error("Withdrawal not found.");
-
-    const withdrawal = found.rows[0];
-
-    if (action === "reject" || action === "rejected") {
-      if (withdrawal.status !== "pending") {
-        throw new Error("This withdrawal has already been reviewed.");
-      }
-
-      await client.query(
-        `UPDATE nx_wallets
-         SET balance = balance + $2, updated_at = NOW()
-         WHERE user_id = $1`,
-        [withdrawal.user_id, withdrawal.amount]
-      );
-
-      await client.query(
-        `UPDATE nx_withdrawals
-         SET status = 'rejected',
-             admin_note = $2,
-             reviewed_by = $3,
-             reviewed_at = NOW()
-         WHERE id = $1`,
-        [id, note, req.user.id]
-      );
-
-      await addLedger(
-        client,
-        withdrawal.user_id,
-        "withdrawal_refund",
-        withdrawal.amount,
-        "in",
-        String(id),
-        "Withdrawal rejected; balance restored"
-      );
-
-      await addTransaction(
-        client,
-        withdrawal.user_id,
-        "withdrawal",
-        withdrawal.amount,
-        "rejected",
-        note || "Withdrawal rejected; reserved balance restored.",
-        String(id)
-      );
-
-      return { ...withdrawal, status: "rejected" };
-    }
-
-    if (action === "paid") {
-      if (withdrawal.status !== "approved") {
-        throw new Error("Only an approved withdrawal can be marked paid.");
-      }
-
-      if (!txid) {
-        throw new Error("Enter the external payment transaction hash before marking paid.");
-      }
-
-      await client.query(
-        `UPDATE nx_withdrawals
-         SET status = 'paid',
-             transaction_hash = $2,
-             admin_note = $3,
-             reviewed_by = $4,
-             reviewed_at = NOW()
-         WHERE id = $1`,
-        [id, txid, note, req.user.id]
-      );
-
-      await client.query(
-        `UPDATE nx_wallets
-         SET total_withdrawal = total_withdrawal + $2, updated_at = NOW()
-         WHERE user_id = $1`,
-        [withdrawal.user_id, withdrawal.amount]
-      );
-
-      await addLedger(
-        client,
-        withdrawal.user_id,
-        "withdrawal_paid",
-        withdrawal.amount,
-        "out",
-        txid,
-        "Withdrawal paid externally"
-      );
-
-      await addTransaction(
-        client,
-        withdrawal.user_id,
-        "withdrawal",
-        withdrawal.amount,
-        "paid",
-        "Admin confirmed external withdrawal payment.",
-        txid
-      );
-
-      return { ...withdrawal, status: "paid", transaction_hash: txid };
-    }
-
-    if (withdrawal.status !== "pending") {
-      throw new Error("This withdrawal has already been reviewed.");
-    }
-
-    await client.query(
-      `UPDATE nx_withdrawals
-       SET status = 'approved',
-           admin_note = $2,
-           reviewed_by = $3,
-           reviewed_at = NOW()
-       WHERE id = $1`,
-      [id, note, req.user.id]
-    );
-
-    await addTransaction(
-      client,
-      withdrawal.user_id,
-      "withdrawal",
-      withdrawal.amount,
-      "approved",
-      "Withdrawal approved; awaiting manual external payment.",
-      String(id)
-    );
-
-    return { ...withdrawal, status: "approved" };
-  });
-
-  res.json({
-    success: true,
-    message: "Withdrawal review completed.",
-    withdrawal: result
-  });
-}
-
-app.patch(
-  "/api/admin/withdrawals/:id/review",
-  authenticateToken,
-  requireAdmin,
-  asyncHandler(reviewWithdrawal)
-);
-
-app.patch(
-  "/api/admin/withdrawals/:id/approve",
-  authenticateToken,
-  requireAdmin,
-  asyncHandler((req, res) => {
-    req.body.action = "approve";
-    return reviewWithdrawal(req, res);
-  })
-);
-
-app.patch(
-  "/api/admin/withdrawals/:id/reject",
-  authenticateToken,
-  requireAdmin,
-  asyncHandler((req, res) => {
-    req.body.action = "reject";
-    return reviewWithdrawal(req, res);
   })
 );
 
