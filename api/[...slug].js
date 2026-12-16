@@ -1280,8 +1280,11 @@ app.get(
   "/api/withdraw/limits",
   authenticateToken,
   asyncHandler(async (req, res) => {
-    const ctx = await getWithdrawalContext(pool, req.user.id);
+      const ctx = await withTransaction(async client => {
+      return getWithdrawalContext(client, req.user.id);
+    });
     res.json({ success: true, ...ctx });
+
   })
 );
 
