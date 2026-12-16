@@ -986,9 +986,47 @@
   /* ==========================================================
      HOME
      ========================================================== */
+  async function fetchBanners() {
+    try {
+      const result = await apiGet("/banners");
+      return result.banners || [];
+    } catch {
+      return [];
+    }
+  }
 
-  function renderHome() {
-    const supply = Number(state.config.total_coin_supply || 0);
+  function bannerHTML(banner) {
+    const image = safeImageURL(banner.image_url);
+
+    return `
+      <div class="nx-card" style="padding:0;overflow:hidden;margin-bottom:14px">
+        ${image
+          ? `<img src="${escapeHTML(image)}" alt="${escapeHTML(banner.title)}"
+               style="width:100%;max-height:230px;object-fit:cover;display:block">`
+          : ""}
+        <div style="padding:18px">
+          <div class="nx-gold nx-bold" style="font-size:16px">
+            ${escapeHTML(banner.title)}
+          </div>
+          ${banner.body
+            ? `<div class="nx-muted nx-small" style="margin-top:8px;line-height:1.7">
+                 ${escapeHTML(banner.body)}
+               </div>`
+            : ""}
+          ${banner.link_url
+            ? `<a href="${escapeHTML(banner.link_url)}" target="_blank" rel="noopener"
+                 class="nx-btn nx-btn-secondary"
+                 style="display:inline-block;margin-top:12px;text-decoration:none">
+                 Learn More
+               </a>`
+            : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  async function renderHome() {
+    const banners = await fetchBanners();
 
     return `
       <div class="nx-card" style="
@@ -1013,11 +1051,18 @@
         </div>
       </div>
 
+      ${banners.length
+        ? `<div style="margin-top:20px">
+             <div class="nx-section-head"><h2>Announcements</h2></div>
+             ${banners.map(bannerHTML).join("")}
+           </div>`
+        : ""}
+
       <div class="nx-grid" style="margin-top:20px">
-        ${statCard("Coin Supply", supply ? number(supply, 0) : "—", "Fixed maximum supply", "◈")}
         ${statCard("Marketplace", "NFTs", "Explore available listings", "◇")}
         ${statCard("Wallet", "Coin Balance", "View your account balance", "◆")}
         ${statCard("Referrals", "Share", "Invite people with your link", "♧")}
+        ${statCard("Membership", "Levels", "Unlock higher rewards", "★")}
       </div>
 
       <div class="nx-card" style="margin-top:20px">
@@ -1031,6 +1076,7 @@
       </div>
     `;
   }
+
 
   /* ==========================================================
      DASHBOARD
