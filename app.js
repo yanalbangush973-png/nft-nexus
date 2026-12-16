@@ -3105,6 +3105,34 @@
         showToast(`${amount} coins transferred.`, "success");
         renderApp();
       }
+             } else if (action === "share-referral") {
+        const input = $("#nx-referral-link");
+        const link = input ? input.value : "";
+
+        if (!link) {
+          return showToast("Referral link not available.", "warning");
+        }
+
+        if (navigator.share) {
+          try {
+            await navigator.share({
+              title: "Join NFT Nexus",
+              text: "Join me on NFT Nexus!",
+              url: link
+            });
+          } catch {
+            /* cancelled */
+          }
+        } else {
+          try {
+            await navigator.clipboard.writeText(link);
+            showToast("Link copied to clipboard.", "success");
+          } catch {
+            showToast("Could not share. Copy manually.", "warning");
+          }
+        }
+      }
+
     } catch (error) {
       showToast(error.message, "danger");
     }
