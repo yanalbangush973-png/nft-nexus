@@ -28,21 +28,26 @@ module.exports = function registerNexusFeatures(app, deps) {
   /* ==========================================================
      CATEGORY 1 — SETTINGS HELPERS
      ========================================================== */
-
-
   async function getSettingNumber(client, key, fallback = 0) {
-    const v = await getSetting(client, key, null);
-    if (v === null || v === '') return fallback;
-    const n = Number(v);
+    const r = await client.query(
+      `SELECT value FROM nx_settings WHERE key = $1`,
+      [key]
+    );
+    if (!r.rows.length) return fallback;
+    const n = Number(r.rows[0].value);
     return Number.isFinite(n) ? n : fallback;
   }
 
   async function getSettingBool(client, key, fallback = false) {
-    const v = await getSetting(client, key, null);
-    if (v === null) return fallback;
-    const s = String(v).toLowerCase();
+    const r = await client.query(
+      `SELECT value FROM nx_settings WHERE key = $1`,
+      [key]
+    );
+    if (!r.rows.length) return fallback;
+    const s = String(r.rows[0].value).toLowerCase();
     return s === 'true' || s === '1';
   }
+
 
   async function getMembershipLevel(client, userId) {
     const result = await client.query(
