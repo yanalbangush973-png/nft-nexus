@@ -2216,42 +2216,105 @@
   /* ==========================================================
      ADMIN — TREASURY
      ========================================================== */
-
   async function renderAdminTreasury() {
-    const result = await apiGet("/admin/treasury");
-    const treasury = result.treasury || {};
+    if (!requireAdmin()) return "";
+
+    const treasury = await apiGet("/admin/treasury").catch(() => ({}));
+    const transfers = await apiGet("/admin/treasury/transfers").catch(() => ({ transfers: [] }));
+    const usersResult = await apiGet("/admin/users").catch(() => ({ users: [] }));
+
+    const users = usersResult.users || usersResult.data || [];
+    const history = transfers.transfers || [];
+
+    const userOptions = users
+      .map(user =>
+        `<option value="${user.id}">
+           #${user.id} — ${escapeHTML(user.name || user.email || "User")}
+         </option>`
+      )
+      .join("");
+
+    const rows = history.map(item =>
+      tableRow([
+        `#${escapeHTML(item.user_id)}`,
+        escapeHTML(item.user_name || item.user_email || "—"),
+        money(item.amount),
+        escapeHTML(item.reason || "—"),
+        shortDate(item.created_at)
+      ])
+    );
 
     return `
-      ${pageHeading("Treasury", "Fixed coin supply and reserve status.")}
+      ${pageHeading("Treasury", "Manage the platform coin reserve.")}
 
       <div class="nx-grid">
-        ${statCard("Total Supply", number(treasury.total_supply, 0), "Fixed maximum", "◈")}
-        ${statCard("Reserve Balance", money(treasury.reserve_balance), "Unallocated coins", "◆")}
-        ${statCard("User Wallet Coins", money(result.user_wallet_coins), "Held by users", "♙")}
-        ${statCard("Rewards Paid", money(result.total_rewards_paid), "Lifetime total", "✦")}
+        ${statCard(
+          "Total Supply",
+          number(treasury.total_supply || 1000000000, 0),
+          "Fixed maximum",
+          "◈"
+        )}
+        ${statCard(
+          "Reserve Balance",
+          number(treasury.reserve_balance || 0, 0),
+          "Available to distribute",
+          "◆"
+        )}
+        ${statCard(
+          "Fee Balance",
+          money(treasury.fee_balance || 0),
+          "Marketplace fees collected",
+          "◇"
+        )}
       </div>
 
       <div class="nx-card" style="margin-top:18px">
-        ${pageHeading("Supply Rules")}
-        <p class="nx-muted nx-small" style="line-height:1.9">
-          The coin supply is fixed and cannot be increased. The reserve decreases
-          whenever coins are allocated to a user. There is no admin endpoint that
-          creates new coins.
-        </p>
-        <div style="margin-top:16px">
-          <div class="nx-label">Reserve Addition</div>
-          <button class="nx-btn nx-btn-secondary" data-action="admin-add-reserve"
-            ${isOwner() ? "" : "disabled"}>
-            Add Reserve
-          </button>
-          <p class="nx-muted nx-small" style="margin-top:10px">
-            New coin creation is disabled by the backend. This action always returns
-            an error explaining that the fixed supply cannot be increased.
-          </p>
+        ${pageHeading("Transfer Coins to User")}
+        <div class="nx-field">
+          <label class="nx-label">Select User</label>
+          <select class="nx-input" id="nx-transfer-user">
+            <option value="">— Select a user —</option>
+            ${userOptions}
+          </select>
         </div>
+        <div class="nx-field">
+          <label class="nx-label">Amount (coins)</label>
+          <input class="nx-input" id="nx-transfer-amount" type="number"
+            min="1" step="0.01" placeholder="1000">
+        </div>
+        <div class="nx-field">
+          <label class="nx-label">Reason</label>
+          <input class="nx-input" id="nx-transfer-reason"
+            placeholder="referral_reward / deposit_bonus / manual">
+        </div>
+        <div class="nx-field">
+          <label class="nx-label">Note (optional)</label>
+          <input class="nx-input" id="nx-transfer-note" placeholder="Internal note">
+        </div>
+        <button class="nx-btn nx-btn-primary" data-action="transfer-coins">
+          Transfer Coins
+        </button>
+      </div>
+
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("Transfer History")}
+        ${rows.length
+          ? `<div class="nx-table-wrap">
+               <table class="nx-table">
+                 <thead>
+                   <tr>
+                     <th>User ID</th><th>User</th><th>Amount</th>
+                     <th>Reason</th><th>Date</th>
+                   </tr>
+                 </thead>
+                 <tbody>${rows.join("")}</tbody>
+               </table>
+             </div>`
+          : emptyState("No transfers yet", "Transfers you make will appear here.")}
       </div>
     `;
   }
+
 
   /* ==========================================================
      ADMIN — SETTINGS
@@ -3022,6 +3085,30 @@
       showToast(error.message, "danger");
     }
   });
+      } else if (action === "transfer-coins") {
+        const userId = ($("#nx-transfer-user") || {}).value;
+        const amount = Number(($("#nx-transfer-amount") || {}).value || 0);
+        const reason = ($("#nx-transfer-reason") || {}).value || "admin_transfer";
+        const note = ($("#nx-transfer-note") || {}).value || "";
+
+        if (!userId) {
+          return showToast("Please select a user.", "warning");
+        }
+
+        if (!amount || amount <= 0) {
+          return showToast("Enter a valid amount.", "warning");
+        }
+
+        await apiPost("/admin/treasury/transfer", {
+          user_id: Number(userId),
+          amount,
+          reason,
+          note
+        });
+
+        showToast(`${amount} coins transferred.`, "success");
+        renderApp();
+      }
 
 })();
 
