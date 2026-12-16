@@ -1673,6 +1673,153 @@
       </div>
     `;
   }
+  async function renderAdminReferrals() {
+    if (!requireAdmin()) return "";
+
+    const result = await apiGet("/admin/referrals/pending");
+    const pending = result.pending || [];
+
+    const rows = pending.map(item =>
+      tableRow([
+        escapeHTML(item.earner_name || item.earner_email || "—"),
+        `<span class="nx-badge nx-badge-neutral">Gen ${escapeHTML(item.generation)}</span>`,
+        `${number(item.percent, 2)}%`,
+        money(item.amount),
+        shortDate(item.created_at),
+        `<div style="display:flex;gap:6px">
+           <button class="nx-btn nx-btn-primary"
+             style="padding:6px 12px;font-size:12px"
+             data-action="approve-commission" data-id="${item.id}">Approve</button>
+           <button class="nx-btn nx-btn-secondary"
+             style="padding:6px 12px;font-size:12px"
+             data-action="reject-commission" data-id="${item.id}">Reject</button>
+         </div>`
+      ])
+    );
+
+    return `
+      ${pageHeading("Referral Approvals", "Approve or reject pending commissions.")}
+      <div class="nx-card">
+        ${rows.length
+          ? `<div class="nx-table-wrap">
+               <table class="nx-table">
+                 <thead>
+                   <tr>
+                     <th>Earner</th><th>Gen</th><th>Rate</th>
+                     <th>Amount</th><th>Date</th><th>Action</th>
+                   </tr>
+                 </thead>
+                 <tbody>${rows.join("")}</tbody>
+               </table>
+             </div>`
+          : emptyState("No pending commissions", "All commissions have been processed.")}
+      </div>
+    `;
+  }
+  async function renderAdminMembership() {
+    if (!requireAdmin()) return "";
+
+    const result = await apiGet("/admin/membership-levels");
+    const levels = result.levels || [];
+
+    const rows = levels.map(item =>
+      tableRow([
+        escapeHTML(item.name),
+        `${number(item.direct_percent, 2)}%`,
+        `${number(item.indirect_percent, 2)}%`,
+        `${number(item.third_percent, 2)}%`,
+        `${number(item.piggy_accrual_percent, 2)}%`,
+        `${number(item.piggy_release_percent, 0)}%`,
+        number(item.required_direct, 0),
+        money(item.required_volume)
+      ])
+    );
+
+    return `
+      ${pageHeading("Membership Levels", "Commission rates for each level.")}
+      <div class="nx-card">
+        <div class="nx-table-wrap">
+          <table class="nx-table">
+            <thead>
+              <tr>
+                <th>Level</th><th>A</th><th>B</th><th>C</th>
+                <th>Piggy</th><th>Release</th><th>Refs</th><th>Volume</th>
+              </tr>
+            </thead>
+            <tbody>${rows.join("")}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+  async function renderAdminBanners() {
+    if (!requireAdmin()) return "";
+
+    const result = await apiGet("/admin/banners");
+    const banners = result.banners || [];
+
+    const rows = banners.map(item =>
+      tableRow([
+        escapeHTML(item.title),
+        escapeHTML(item.kind || "promotion"),
+        badge(item.active ? "active" : "inactive"),
+        number(item.priority, 0),
+        shortDate(item.created_at),
+        `<button class="nx-btn nx-btn-secondary"
+           style="padding:6px 12px;font-size:12px"
+           data-action="delete-banner" data-id="${item.id}">Delete</button>`
+      ])
+    );
+
+    return `
+      ${pageHeading("Banners & Promotions", "Manage front-page announcements.")}
+
+      <div class="nx-card">
+        ${pageHeading("Create Banner")}
+        <div class="nx-field">
+          <label class="nx-label">Title</label>
+          <input class="nx-input" id="nx-banner-title" placeholder="Launch promotion">
+        </div>
+        <div class="nx-field">
+          <label class="nx-label">Body</label>
+          <textarea class="nx-input" id="nx-banner-body" rows="3"
+            placeholder="Details..."></textarea>
+        </div>
+        <div class="nx-field">
+          <label class="nx-label">Image URL</label>
+          <input class="nx-input" id="nx-banner-image" placeholder="https://...">
+        </div>
+        <div class="nx-field">
+          <label class="nx-label">Link URL</label>
+          <input class="nx-input" id="nx-banner-link" placeholder="https://...">
+        </div>
+        <div class="nx-field">
+          <label class="nx-label">Priority</label>
+          <input class="nx-input" id="nx-banner-priority" type="number" value="0">
+        </div>
+        <button class="nx-btn nx-btn-primary" data-action="create-banner">
+          Create Banner
+        </button>
+      </div>
+
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("All Banners")}
+        ${rows.length
+          ? `<div class="nx-table-wrap">
+               <table class="nx-table">
+                 <thead>
+                   <tr>
+                     <th>Title</th><th>Kind</th><th>Status</th>
+                     <th>Priority</th><th>Created</th><th></th>
+                   </tr>
+                 </thead>
+                 <tbody>${rows.join("")}</tbody>
+               </table>
+             </div>`
+          : emptyState("No banners yet", "Create your first banner above.")}
+      </div>
+    `;
+  }
 
   /* ==========================================================
      PROFILE
@@ -2832,6 +2979,50 @@
       </div>
     `;
   });
+     document.addEventListener("click", async event => {
+    const button = event.target.closest("[data-action]");
+    if (!button) return;
+
+    const action = button.dataset.action;
+    const id = button.dataset.id;
+
+    try {
+      if (action === "approve-commission") {
+        await apiPatch(`/admin/referrals/${id}/approve`, {});
+        showToast("Commission approved and credited.", "success");
+        renderApp();
+      } else if (action === "reject-commission") {
+        await apiPatch(`/admin/referrals/${id}/reject`, {});
+        showToast("Commission rejected.", "warning");
+        renderApp();
+      } else if (action === "create-banner") {
+        const titleInput = $("#nx-banner-title");
+        const title = titleInput ? titleInput.value.trim() : "";
+
+        if (!title) {
+          return showToast("Banner title is required.", "warning");
+        }
+
+        await apiPost("/admin/banners", {
+          title,
+          body: ($("#nx-banner-body") || {}).value || "",
+          image_url: ($("#nx-banner-image") || {}).value || "",
+          link_url: ($("#nx-banner-link") || {}).value || "",
+          priority: Number(($("#nx-banner-priority") || {}).value || 0)
+        });
+
+        showToast("Banner created.", "success");
+        renderApp();
+      } else if (action === "delete-banner") {
+        await api(`/admin/banners/${id}`, { method: "DELETE" });
+        showToast("Banner deleted.", "success");
+        renderApp();
+      }
+    } catch (error) {
+      showToast(error.message, "danger");
+    }
+  });
+
 })();
 
 /* ============================================================
