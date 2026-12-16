@@ -3076,15 +3076,10 @@
 
         showToast("Banner created.", "success");
         renderApp();
-      } else if (action === "delete-banner") {
+           } else if (action === "delete-banner") {
         await api(`/admin/banners/${id}`, { method: "DELETE" });
         showToast("Banner deleted.", "success");
         renderApp();
-      }
-    } catch (error) {
-      showToast(error.message, "danger");
-    }
-  });
       } else if (action === "transfer-coins") {
         const userId = ($("#nx-transfer-user") || {}).value;
         const amount = Number(($("#nx-transfer-amount") || {}).value || 0);
@@ -3109,6 +3104,10 @@
         showToast(`${amount} coins transferred.`, "success");
         renderApp();
       }
+    } catch (error) {
+      showToast(error.message, "danger");
+    }
+  });
 
 })();
 
