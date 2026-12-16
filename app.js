@@ -3104,7 +3104,7 @@
 
         showToast(`${amount} coins transferred.`, "success");
         renderApp();
-      }
+      
              } else if (action === "share-referral") {
         const input = $("#nx-referral-link");
         const link = input ? input.value : "";
