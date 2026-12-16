@@ -29,14 +29,6 @@ module.exports = function registerNexusFeatures(app, deps) {
      CATEGORY 1 — SETTINGS HELPERS
      ========================================================== */
 
-  async function getSetting(client, key, fallback = null) {
-    const r = await client.query(
-      `SELECT value FROM nx_settings WHERE key = $1`,
-      [key]
-    );
-    if (!r.rows.length) return fallback;
-    return r.rows[0].value;
-  }
 
   async function getSettingNumber(client, key, fallback = 0) {
     const v = await getSetting(client, key, null);
