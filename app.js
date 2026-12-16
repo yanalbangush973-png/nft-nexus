@@ -1558,23 +1558,86 @@
 
   async function renderReferrals() {
     const result = await apiGet("/referrals");
-    const referrals = result.referrals || [];
+    const tree = await apiGet("/referrals/tree").catch(() => ({ tree: [] }));
 
-    const rows = referrals.map(item => tableRow([
-      escapeHTML(item.name || "Member"),
-      escapeHTML(item.email || "—"),
-      badge(item.status || "active"),
-      shortDate(item.created_at)
-    ]));
+    const membership = result.membership || {};
+    const piggy = result.piggy_bank || {};
+    const members = tree.tree || [];
+
+    const rows = members.map(item =>
+      tableRow([
+        escapeHTML(item.name || "Member"),
+        escapeHTML(item.email || "—"),
+        `<span class="nx-badge nx-badge-neutral">Gen ${escapeHTML(item.generation)}</span>`,
+        badge(item.status || "active"),
+        shortDate(item.created_at)
+      ])
+    );
 
     return `
-      ${pageHeading("Referral Center", "Share your referral link and view people registered through it.")}
+      ${pageHeading(
+        "Referral Center",
+        "Share your link, track 3 generations and watch your rewards grow."
+      )}
 
       <div class="nx-grid">
-        ${statCard("Total Referrals", number(result.total_referrals, 0), "Registered referrals", "♧")}
-        ${statCard("Active Referrals", number(result.active_referrals, 0), "Active referred accounts", "✓")}
-        ${statCard("Commission Paid", money(result.commission_paid), "Referral commission", "◈")}
-        ${statCard("Referral Rewards", result.rewards_enabled ? "Enabled" : "Disabled", "Program status", "－")}
+        ${statCard("Generation A", number(result.generation_a, 0), "Direct referrals", "①")}
+        ${statCard("Generation B", number(result.generation_b, 0), "Level 2 referrals", "②")}
+        ${statCard("Generation C", number(result.generation_c, 0), "Level 3 referrals", "③")}
+        ${statCard("Total Team", number(result.total_referrals, 0), "All generations", "♧")}
+      </div>
+
+      <div class="nx-grid" style="margin-top:17px">
+        ${statCard("Pending", money(result.commission_pending), "Awaiting admin approval", "⏳")}
+        ${statCard("Approved", money(result.commission_approved), "Approved, not paid", "✓")}
+        ${statCard("Paid", money(result.commission_paid), "Credited to wallet", "◈")}
+        ${statCard(
+          "Rewards",
+          result.rewards_enabled ? "Enabled" : "Disabled",
+          "Program status",
+          "－"
+        )}
+      </div>
+
+      <div class="nx-grid-2" style="margin-top:18px">
+        <div class="nx-card">
+          ${pageHeading("Your Membership")}
+          <div class="nx-stat-value nx-gold" style="font-size:26px">
+            ${escapeHTML(membership.name || "LV1")}
+          </div>
+          <div class="nx-muted nx-small" style="margin-bottom:16px">
+            Level ${number(membership.level, 0)} of 6
+          </div>
+          <div class="nx-field">
+            <div class="nx-label">Commission Rates</div>
+            <div class="nx-small" style="line-height:2">
+              A (Direct): <strong class="nx-gold">${number(membership.direct_percent, 2)}%</strong><br>
+              B (Indirect): <strong class="nx-gold">${number(membership.indirect_percent, 2)}%</strong><br>
+              C (Third): <strong class="nx-gold">${number(membership.third_percent, 2)}%</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="nx-card">
+          ${pageHeading("Piggy Bank")}
+          <div class="nx-stat-value nx-gold" style="font-size:26px">
+            ${money(piggy.locked_balance)}
+            <span class="nx-small nx-muted">locked</span>
+          </div>
+          <div class="nx-muted nx-small" style="margin-bottom:16px">
+            Unlocked: ${money(piggy.unlocked_balance)} coins
+          </div>
+          <div class="nx-field">
+            <div class="nx-label">Lifetime</div>
+            <div class="nx-small" style="line-height:2">
+              Total accrued: <strong>${money(piggy.total_accrued)}</strong><br>
+              Total released: <strong>${money(piggy.total_released)}</strong>
+            </div>
+          </div>
+          <p class="nx-muted nx-small" style="line-height:1.7">
+            Locked coins unlock when you upgrade your membership level.
+          </p>
+        </div>
       </div>
 
       <div class="nx-card" style="margin-top:18px">
@@ -1582,25 +1645,31 @@
         <div class="nx-stat-value nx-gold" style="font-size:24px">
           ${escapeHTML(result.referral_code || "Not available")}
         </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
-          <button class="nx-btn nx-btn-secondary" data-action="copy-text"
-            data-copy="${escapeHTML(result.referral_code || "")}">Copy Referral Code</button>
-        </div>
         <div class="nx-field" style="margin-top:20px">
           <label class="nx-label">Your Referral Link</label>
           <input class="nx-input" id="nx-referral-link"
             value="${escapeHTML(result.referral_link || "")}" readonly>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button class="nx-btn nx-btn-primary" data-action="copy-referral">Copy Referral Link</button>
-          <button class="nx-btn nx-btn-secondary" data-action="share-referral">Share Referral Link</button>
+          <button class="nx-btn nx-btn-primary" data-action="copy-referral">Copy Link</button>
         </div>
-        ${result.message ? `<p class="nx-muted nx-small" style="margin-top:16px">${escapeHTML(result.message)}</p>` : ""}
       </div>
 
       <div class="nx-card" style="margin-top:18px">
-        ${pageHeading("Referred Members")}
-        ${tableHTML(["Name", "Email", "Status", "Joined"], rows, "No referred members found.")}
+        ${pageHeading("Your Team", "Members across all 3 generations.")}
+        ${rows.length
+          ? `<div class="nx-table-wrap">
+               <table class="nx-table">
+                 <thead>
+                   <tr>
+                     <th>Name</th><th>Email</th><th>Generation</th>
+                     <th>Status</th><th>Joined</th>
+                   </tr>
+                 </thead>
+                 <tbody>${rows.join("")}</tbody>
+               </table>
+             </div>`
+          : emptyState("No referrals yet", "Share your link to start building your team.")}
       </div>
     `;
   }
