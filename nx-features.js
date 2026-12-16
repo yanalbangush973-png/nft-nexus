@@ -25,6 +25,32 @@ module.exports = function registerNexusFeatures(app, deps) {
   /* ==========================================================
      MEMBERSHIP
      ========================================================== */
+  /* ==========================================================
+     CATEGORY 1 — SETTINGS HELPERS
+     ========================================================== */
+
+  async function getSetting(client, key, fallback = null) {
+    const r = await client.query(
+      `SELECT value FROM nx_settings WHERE key = $1`,
+      [key]
+    );
+    if (!r.rows.length) return fallback;
+    return r.rows[0].value;
+  }
+
+  async function getSettingNumber(client, key, fallback = 0) {
+    const v = await getSetting(client, key, null);
+    if (v === null || v === '') return fallback;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
+  async function getSettingBool(client, key, fallback = false) {
+    const v = await getSetting(client, key, null);
+    if (v === null) return fallback;
+    const s = String(v).toLowerCase();
+    return s === 'true' || s === '1';
+  }
 
   async function getMembershipLevel(client, userId) {
     const result = await client.query(
@@ -136,6 +162,118 @@ module.exports = function registerNexusFeatures(app, deps) {
       [userId, value, reference, description]
     );
   }
+  /* ==========================================================
+     CATEGORY 1 — MEMBERSHIP AUTO-UPGRADE
+     ========================================================== */
+
+  async function getTeamStats(client, userId) {
+    const direct = await client.query(
+      `SELECT COUNT(*)::int AS total
+         FROM nx_referral_tree
+        WHERE referrer_id = $1`,
+      [userId]
+    );
+
+    const volume = await client.query(
+      `SELECT COALESCE(SUM(d.amount), 0) AS total
+         FROM nx_deposits d
+         JOIN nx_referral_tree t ON t.user_id = d.user_id
+        WHERE t.referrer_id = $1
+          AND d.status = 'approved'`,
+      [userId]
+    );
+
+    return {
+      direct: Number(direct.rows[0]?.total || 0),
+      volume: Number(volume.rows[0]?.total || 0)
+    };
+  }
+  /* ==========================================================
+     CATEGORY 1 — UPGRADE GIFTS
+     ========================================================== */
+
+  async function grantUpgradeGift(client, userId, level) {
+    const enabled = await getSettingBool(client, 'upgrade_gifts_enabled', false);
+    if (!enabled) return null;
+
+    const r = await client.query(
+      `SELECT gift_coins, gift_label
+         FROM nx_upgrade_gifts
+        WHERE level = $1 AND active = TRUE
+        LIMIT 1`,
+      [level]
+    );
+    if (!r.rows.length) return null;
+
+    const coins = Number(r.rows[0].gift_coins || 0);
+    if (coins <= 0) return null;
+
+    await creditWallet(client, userId, coins, `upgrade_gift_LV${level}`);
+
+    return { coins, label: r.rows[0].gift_label || null };
+  }
+
+  async function evaluateMembershipUpgrade(client, userId) {
+    await ensureUserRows(client, userId);
+
+    const current = await getMembershipLevel(client, userId);
+    const currentLevel = Number(current.level || 1);
+
+    const stats = await getTeamStats(client, userId);
+
+    const levels = await client.query(
+      `SELECT level, required_direct, required_volume
+         FROM nx_membership_levels
+        ORDER BY level ASC`
+    );
+
+    let target = currentLevel;
+
+    for (const row of levels.rows) {
+      const lvl = Number(row.level);
+      if (lvl <= target) continue;
+
+      const needDirect = Number(row.required_direct || 0);
+      const needVolume = Number(row.required_volume || 0);
+
+      if (stats.direct >= needDirect && stats.volume >= needVolume) {
+        target = lvl;
+      }
+    }
+
+    if (target <= currentLevel) {
+      return { upgraded: false, level: currentLevel, stats };
+    }
+
+    await client.query(
+      `UPDATE nx_user_memberships
+          SET level = $2,
+              upgraded_at = NOW(),
+              updated_at = NOW()
+        WHERE user_id = $1`,
+      [userId, target]
+    );
+
+    const upgraded = await getMembershipLevel(client, userId);
+
+    const released = await releasePiggyBank(
+      client,
+      userId,
+      Number(upgraded.piggy_release_percent || 0),
+      `membership_upgrade_LV${target}`
+    );
+
+    const gift = await grantUpgradeGift(client, userId, target);
+
+    return {
+      upgraded: true,
+      from: currentLevel,
+      to: target,
+      released,
+      gift,
+      stats
+    };
+  }
 
   async function releasePiggyBank(client, userId, percent, reason) {
     const row = await client.query(
@@ -193,6 +331,141 @@ module.exports = function registerNexusFeatures(app, deps) {
     );
 
     return release;
+  }
+  /* ==========================================================
+     CATEGORY 1 — WITHDRAWAL RULES
+     ========================================================== */
+
+  async function validateWithdrawal(client, userId, amount) {
+    const amt = Number(amount);
+
+    if (!Number.isFinite(amt) || amt <= 0) {
+      return { ok: false, error: 'Amount sahi nahi hai' };
+    }
+
+    const minWithdrawal = await getSettingNumber(client, 'minimum_withdrawal', 30);
+    if (amt < minWithdrawal) {
+      return { ok: false, error: `Minimum withdrawal ${minWithdrawal} USDT hai` };
+    }
+
+    const membership = await getMembershipLevel(client, userId);
+    const level = Number(membership.level || 1);
+    const limit = Number(membership.withdrawal_limit || 500);
+
+    if (amt > limit) {
+      return {
+        ok: false,
+        error: `LV${level} ka single withdrawal limit ${limit} USDT hai. Amount kam karo ya membership upgrade karo.`
+      };
+    }
+
+    const guard = await getSettingBool(client, 'one_pending_withdrawal', true);
+    if (guard) {
+      const pending = await client.query(
+        `SELECT COUNT(*)::int AS total
+           FROM nx_withdrawals
+          WHERE user_id = $1 AND status = 'pending'`,
+        [userId]
+      );
+      if (Number(pending.rows[0]?.total || 0) > 0) {
+        return {
+          ok: false,
+          error: 'Aapka ek withdrawal already pending hai. Uske process hone ka intezaar karo.'
+        };
+      }
+    }
+
+    const feePercent = await getSettingNumber(client, 'withdrawal_fee_percent', 3);
+    const fee = Math.round(amt * feePercent) / 100;
+    const net = Math.round((amt - fee) * 100) / 100;
+
+    const processingHours = await getSettingNumber(client, 'withdrawal_processing_hours', 24);
+
+    return {
+      ok: true,
+      amount: amt,
+      feePercent,
+      fee,
+      net,
+      level,
+      limit,
+      processingHours
+    };
+  }
+  /* ==========================================================
+     CATEGORY 1 — DEPOSIT BONUS
+     ========================================================== */
+
+  async function calculateDepositBonus(client, userId, amount) {
+    const enabled = await getSettingBool(client, 'deposit_bonus_enabled', false);
+    if (!enabled) return 0;
+
+    const membership = await getMembershipLevel(client, userId);
+    const level = Number(membership.level || 1);
+
+    const r = await client.query(
+      `SELECT bonus_percent, min_amount, max_bonus
+         FROM nx_deposit_bonus_rules
+        WHERE active = TRUE
+          AND (level IS NULL OR level = $1)
+          AND min_amount <= $2
+        ORDER BY level NULLS LAST, bonus_percent DESC
+        LIMIT 1`,
+      [level, amount]
+    );
+
+    if (!r.rows.length) return 0;
+
+    const pct = Number(r.rows[0].bonus_percent || 0);
+    let bonus = Math.round(amount * pct) / 100;
+
+    const maxBonus = r.rows[0].max_bonus;
+    if (maxBonus !== null && maxBonus !== undefined) {
+      bonus = Math.min(bonus, Number(maxBonus));
+    }
+
+    return Math.round(bonus * 100) / 100;
+  }
+  /* ==========================================================
+     CATEGORY 1 — REFERRAL CASH BONUS (first deposit)
+     ========================================================== */
+
+  async function grantReferralBonus(client, referredUserId, depositId, amount) {
+    const enabled = await getSettingBool(client, 'referral_bonus_enabled', false);
+    if (!enabled) return null;
+
+    const tree = await client.query(
+      `SELECT referrer_id FROM nx_referral_tree WHERE user_id = $1 LIMIT 1`,
+      [referredUserId]
+    );
+    if (!tree.rows.length) return null;
+
+    const referrerId = tree.rows[0].referrer_id;
+    if (!referrerId || referrerId === referredUserId) return null;
+
+    const approved = await client.query(
+      `SELECT COUNT(*)::int AS total
+         FROM nx_deposits
+        WHERE user_id = $1 AND status = 'approved'`,
+      [referredUserId]
+    );
+    if (Number(approved.rows[0]?.total || 0) > 1) return null;
+
+    const coins = await getSettingNumber(client, 'referral_bonus_coins', 0);
+    if (coins <= 0) return null;
+
+    const ins = await client.query(
+      `INSERT INTO nx_referral_bonuses
+         (referrer_id, referred_id, deposit_id, amount, reason, status)
+       VALUES ($1, $2, $3, $4, 'first_deposit', 'pending')
+       ON CONFLICT (referrer_id, referred_id, reason) DO NOTHING
+       RETURNING id`,
+      [referrerId, referredUserId, depositId, coins]
+    );
+
+    if (!ins.rows.length) return null;
+
+    return { referrerId, coins, bonusId: ins.rows[0].id };
   }
 
   /* ==========================================================
@@ -1066,4 +1339,20 @@ module.exports = function registerNexusFeatures(app, deps) {
       });
     })
   );
+     /* ==========================================================
+     CATEGORY 1 — EXPORTS
+     ========================================================== */
+
+  return {
+    getSetting,
+    getSettingNumber,
+    getSettingBool,
+    getTeamStats,
+    evaluateMembershipUpgrade,
+    grantUpgradeGift,
+    validateWithdrawal,
+    calculateDepositBonus,
+    grantReferralBonus
+  };
+
 };
