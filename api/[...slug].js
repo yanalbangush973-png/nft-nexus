@@ -2034,6 +2034,136 @@ app.post(
   })
 );
 /* ============================================================
+   DAILY CLAIMS
+   ============================================================ */
+
+app.get(
+  "/api/daily-claim/status",
+  authenticateToken,
+  asyncHandler(async (req, res) => {
+    const enabled = await nxSettingBool(pool, "daily_claims_enabled", false);
+    const coins = await nxSettingNumber(pool, "daily_claim_coins", 0);
+
+    const last = await pool.query(
+      `SELECT claim_date, amount
+         FROM nx_daily_claims
+        WHERE user_id = $1
+        ORDER BY claim_date DESC
+        LIMIT 1`,
+      [req.user.id]
+    );
+
+    const today = new Date().toISOString().slice(0, 10);
+    const lastDate = last.rows.length
+      ? String(last.rows[0].claim_date).slice(0, 10)
+      : null;
+
+    const claimedToday = lastDate === today;
+
+    const dep = await pool.query(
+      `SELECT COUNT(*)::int AS total
+         FROM nx_deposits
+        WHERE user_id = $1
+          AND status IN ('approved', 'credited')`,
+      [req.user.id]
+    );
+
+    const depositCount = Number(dep.rows[0] && dep.rows[0].total || 0);
+
+    res.json({
+      success: true,
+      enabled: enabled,
+      coins: coins,
+      eligible: depositCount > 0,
+      claimedToday: claimedToday,
+      lastClaimDate: lastDate,
+      lastClaimAmount: last.rows.length ? Number(last.rows[0].amount) : 0
+    });
+  })
+);
+
+app.post(
+  "/api/daily-claim",
+  authenticateToken,
+  asyncHandler(async (req, res) => {
+    try {
+      const result = await withTransaction(async client => {
+        const enabled = await nxSettingBool(client, "daily_claims_enabled", false);
+        if (!enabled) throw new Error("Daily claims are currently disabled.");
+
+        const coins = await nxSettingNumber(client, "daily_claim_coins", 0);
+        if (coins <= 0) throw new Error("Daily claim amount is not configured.");
+
+        const dep = await client.query(
+          `SELECT COUNT(*)::int AS total
+             FROM nx_deposits
+            WHERE user_id = $1
+              AND status IN ('approved', 'credited')`,
+          [req.user.id]
+        );
+
+        if (Number(dep.rows[0] && dep.rows[0].total || 0) === 0) {
+          throw new Error(
+            "You need at least one approved deposit to claim daily rewards."
+          );
+        }
+
+        const today = new Date().toISOString().slice(0, 10);
+
+        const existing = await client.query(
+          `SELECT id FROM nx_daily_claims
+            WHERE user_id = $1 AND claim_date = $2
+            LIMIT 1`,
+          [req.user.id, today]
+        );
+
+        if (existing.rows.length) {
+          throw new Error("You have already claimed today. Come back tomorrow.");
+        }
+
+        await client.query(
+          `INSERT INTO nx_daily_claims (user_id, claim_date, amount)
+           VALUES ($1, $2, $3)`,
+          [req.user.id, today, coins]
+        );
+
+        await getWallet(client, req.user.id);
+
+        await client.query(
+          `UPDATE nx_wallets
+              SET balance = balance + $2, updated_at = NOW()
+            WHERE user_id = $1`,
+          [req.user.id, coins]
+        );
+
+        await addLedger(
+          client, req.user.id, "daily_claim", coins, "in",
+          today, "Daily earning claim"
+        );
+
+        await addTransaction(
+          client, req.user.id, "daily_claim", coins, "approved",
+          "Daily earning claim", today
+        );
+
+        return { coins: coins, date: today };
+      });
+
+      res.json({
+        success: true,
+        message: "Daily reward claimed.",
+        ...result
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err.message || "Claim failed."
+      });
+    }
+  })
+);
+
+/* ============================================================
    CAMPAIGN — user view
    ============================================================ */
 
