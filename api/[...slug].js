@@ -1041,7 +1041,22 @@ app.get(
 /* ---------- Core verification + credit ---------- */
 
 async function verifyAndCreditDeposit(client, depositId, userId, txHash) {
+  txHash = String(txHash || "").trim();
+
+  if (!txHash || /^(null|undefined|none|0x?0*)$/i.test(txHash)) {
+    throw new Error(
+      "Invalid transaction hash. Please paste the real TxID from your wallet."
+    );
+  }
+
+  if (txHash.length < 32) {
+    throw new Error(
+      "Transaction hash is too short. Please paste the complete TxID."
+    );
+  }
+
   const found = await client.query(
+
     `SELECT * FROM nx_deposits
       WHERE id = $1 AND user_id = $2
       FOR UPDATE`,
@@ -1076,11 +1091,24 @@ async function verifyAndCreditDeposit(client, depositId, userId, txHash) {
 
   if (!netRow.rows.length) throw new Error("Network configuration missing.");
 
-  const n = netRow.rows[0];
+   const n = netRow.rows[0];
+
+  if (n.network_code === "TRC20" && !/^[0-9a-f]{64}$/i.test(txHash)) {
+    throw new Error(
+      "Invalid TRC20 transaction hash. It must be 64 hexadecimal characters."
+    );
+  }
+
+  if (n.network_code === "BEP20" && !/^0x[0-9a-f]{64}$/i.test(txHash)) {
+    throw new Error(
+      "Invalid BEP20 transaction hash. It must start with 0x and be 66 characters."
+    );
+  }
 
   await client.query(
     `UPDATE nx_deposits
         SET transaction_hash = $2,
+
             status = 'verifying',
             verification_message = NULL
       WHERE id = $1`,
@@ -1240,12 +1268,19 @@ app.post(
         message: "Transaction hash is required."
       });
     }
+    try {
+      const result = await withTransaction(async client => {
+        return verifyAndCreditDeposit(client, id, req.user.id, txHash);
+      });
 
-    const result = await withTransaction(async client => {
-      return verifyAndCreditDeposit(client, id, req.user.id, txHash);
-    });
+      return res.json({ success: true, ...result });
+    } catch (err) {
+      return res.status(400).json({
+        success: false,
+        message: err.message || "Verification failed."
+      });
+    }
 
-    res.json({ success: true, ...result });
   })
 );
 
