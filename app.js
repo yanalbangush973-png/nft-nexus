@@ -1186,89 +1186,245 @@
   /* ==========================================================
      DEPOSITS
      ========================================================== */
+  window.__nxDeposit = { networks: [], selected: null, deposit: null };
 
+  window.nxDepositSelectNetwork = function (code) {
+    const st = window.__nxDeposit;
+    st.selected = code;
+
+    const net = st.networks.find(n => n.code === code);
+    const nameEl = document.getElementById("nxNetworkName");
+    if (nameEl && net) nameEl.textContent = net.name;
+
+    document.querySelectorAll("[data-network]").forEach(btn => {
+      const active = btn.getAttribute("data-network") === code;
+      btn.className = "nx-btn " + (active ? "nx-btn-primary" : "nx-btn-secondary");
+    });
+  };
+
+  window.nxDepositCreate = async function () {
+    const st = window.__nxDeposit;
+    const msg = document.getElementById("nxDepositStep1Msg");
+    const amountEl = document.getElementById("nxDepositAmount");
+    const amount = Number(amountEl && amountEl.value);
+
+    if (!st.selected) {
+      if (msg) msg.textContent = "Select a network first.";
+      return;
+    }
+
+    if (!amount || amount <= 0) {
+      if (msg) msg.textContent = "Enter a valid amount.";
+      return;
+    }
+
+    if (msg) msg.textContent = "Creating request...";
+
+    try {
+      const res = await apiPost("/deposit", {
+        network: st.selected,
+        amount: amount
+      });
+
+      if (!res || !res.success) {
+        if (msg) msg.textContent = (res && res.message) || "Could not create deposit request.";
+        return;
+      }
+
+      st.deposit = res.deposit;
+      if (msg) msg.textContent = "";
+
+      window.nxDepositRenderStep2(res.payment, res.deposit);
+    } catch (err) {
+      if (msg) msg.textContent = err.message || "Request failed.";
+    }
+  };
+
+  window.nxDepositRenderStep2 = function (payment, deposit) {
+    const box = document.getElementById("nxDepositStep2");
+    if (!box) return;
+
+    box.innerHTML = `
+      <h3>Step 2 — Send & Verify</h3>
+
+      <div class="nx-field">
+        <div class="nx-label">Network</div>
+        <div class="nx-bold">${escapeHTML(payment.network_name || payment.network)}</div>
+      </div>
+
+      <div class="nx-field">
+        <div class="nx-label">Amount to Send</div>
+        <div class="nx-stat-value nx-gold">${money(payment.amount)} USDT</div>
+      </div>
+
+      <div class="nx-field">
+        <div class="nx-label">Treasury Address</div>
+        <div style="overflow-wrap:anywhere;color:var(--nx-gold-light);font-size:13px;font-weight:800">
+          ${escapeHTML(payment.address)}
+        </div>
+        <button class="nx-btn nx-btn-secondary" style="margin-top:8px"
+          data-action="copy-text" data-copy="${escapeHTML(payment.address)}">
+          Copy Address
+        </button>
+      </div>
+
+      <div class="nx-field" style="text-align:center">
+        <div id="nxDepositQr"
+          style="display:inline-block;background:#fff;padding:10px;border-radius:10px"></div>
+      </div>
+
+      <div class="nx-field">
+        <div class="nx-label">Transaction Hash (TxID)</div>
+        <input id="nxDepositTxid" class="nx-input" type="text"
+          placeholder="Paste your transaction hash" />
+      </div>
+
+      <button type="button" class="nx-btn nx-btn-primary" style="width:100%"
+        onclick="nxDepositSubmit()">
+        Submit for Verification
+      </button>
+
+      <div id="nxDepositStep2Msg" class="nx-muted nx-small" style="margin-top:10px"></div>
+    `;
+
+    const qrBox = document.getElementById("nxDepositQr");
+
+    if (qrBox && window.QRCode) {
+      new QRCode(qrBox, {
+        text: payment.address,
+        width: 180,
+        height: 180,
+        correctLevel: QRCode.CorrectLevel.M
+      });
+    }
+  };
+
+  window.nxDepositSubmit = async function () {
+    const st = window.__nxDeposit;
+    const msg = document.getElementById("nxDepositStep2Msg");
+    const txEl = document.getElementById("nxDepositTxid");
+    const txid = ((txEl && txEl.value) || "").trim();
+
+    if (!st.deposit) {
+      if (msg) msg.textContent = "Create a deposit request first.";
+      return;
+    }
+
+    if (!txid) {
+      if (msg) msg.textContent = "Paste your transaction hash.";
+      return;
+    }
+
+    if (msg) msg.textContent = "Verifying on blockchain... (few seconds)";
+
+    try {
+      const res = await apiPost("/deposits/" + st.deposit.id + "/submit", {
+        transaction_hash: txid
+      });
+
+      if (!res || !res.success) {
+        if (msg) msg.textContent = (res && res.message) || "Verification failed.";
+        return;
+      }
+
+      if (res.status === "credited") {
+        if (msg) {
+          msg.innerHTML =
+            '<span style="color:#4ade80;font-weight:800">' +
+            "✅ Deposit verified and credited: " + money(res.coins) + " coins" +
+            "</span>";
+        }
+      } else {
+        if (msg) msg.textContent = res.message || ("Status: " + res.status);
+      }
+    } catch (err) {
+      if (msg) msg.textContent = err.message || "Verification failed.";
+    }
+  };
   async function renderDeposit() {
-    const config = state.config || {};
-    const minimum = Number(config.minimum_deposit || 0);
+    let configData = { success: false, networks: [], minimum_deposit: 100 };
+
+    try {
+      configData = await apiGet("/deposits/config");
+    } catch (err) {
+      configData = { success: false, networks: [], minimum_deposit: 100 };
+    }
+
+    const networks = Array.isArray(configData.networks) ? configData.networks : [];
+    const minimum = Number(configData.minimum_deposit || 100);
+
+    if (!networks.length) {
+      return `
+        ${pageHeading("Deposit USDT", "Deposits are temporarily unavailable.")}
+        <div class="nx-card">
+          <p class="nx-muted">
+            No deposit network is currently enabled. Please try again later.
+          </p>
+        </div>
+      `;
+    }
+
+    const first = networks[0];
+
+    window.__nxDeposit = {
+      networks: networks,
+      selected: first.code,
+      deposit: null
+    };
 
     return `
-      ${pageHeading("Request a Deposit", "Submit your transaction details for manual review.")}
+      ${pageHeading("Deposit USDT", "Send USDT to the treasury address and verify your transaction.")}
 
       <div class="nx-grid-2">
         <div class="nx-card">
-          <h3>Deposit Information</h3>
+          <h3>Step 1 — Choose Network & Amount</h3>
+
           <div class="nx-field">
-            <div class="nx-label">Network</div>
-            <div class="nx-stat-value" style="font-size:19px">
-              ${escapeHTML(config.deposit_network || config.network || "TRC20")}
+            <div class="nx-label">Select Network</div>
+            <div id="nxNetworkList"
+              style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
+              ${networks.map((n, i) => `
+                <button type="button"
+                  class="nx-btn ${i === 0 ? "nx-btn-primary" : "nx-btn-secondary"}"
+                  data-network="${escapeHTML(n.code)}"
+                  onclick="nxDepositSelectNetwork('${escapeHTML(n.code)}')">
+                  ${escapeHTML(n.code)}
+                </button>
+              `).join("")}
+            </div>
+            <div class="nx-muted nx-small" id="nxNetworkName" style="margin-top:8px">
+              ${escapeHTML(first.name)}
             </div>
           </div>
+
           <div class="nx-field">
-            <div class="nx-label">Deposit Address</div>
-            <div style="overflow-wrap:anywhere;color:var(--nx-gold-light);font-size:13px;font-weight:800">
-              ${escapeHTML(config.deposit_address || "Deposit address not configured yet.")}
+            <div class="nx-label">Amount (USDT)</div>
+            <input id="nxDepositAmount" class="nx-input" type="number"
+              min="${minimum}" step="0.01"
+              placeholder="Minimum ${minimum} USDT" />
+            <div class="nx-muted nx-small" style="margin-top:6px">
+              Minimum deposit: ${money(minimum)} USDT
             </div>
           </div>
-          <div class="nx-field">
-            <div class="nx-label">Minimum Deposit</div>
-            <div class="nx-stat-value" style="font-size:20px">${money(minimum)} USDT</div>
-          </div>
-          <div class="nx-field">
-            <div class="nx-label">Token Rate</div>
-            <div class="nx-bold">${number(config.token_rate ?? 1, 4)} coins per USDT</div>
-          </div>
-          ${config.deposit_address ? `
-            <button class="nx-btn nx-btn-secondary" data-action="copy-text"
-              data-copy="${escapeHTML(config.deposit_address)}">Copy Deposit Address</button>
-          ` : ""}
+
+          <button type="button" class="nx-btn nx-btn-primary" style="width:100%"
+            onclick="nxDepositCreate()">
+            Create Deposit Request
+          </button>
+
+          <div id="nxDepositStep1Msg" class="nx-muted nx-small" style="margin-top:10px"></div>
         </div>
 
-        <div class="nx-card">
-          <h3>Submit Deposit Request</h3>
-          <form data-form="deposit">
-            ${field("Amount (USDT)", "amount", "number", "Enter amount", true,
-              `min="${minimum}" step="0.01"`)}
-            ${field("Transaction Hash / TXID", "transaction_hash", "text",
-              "Enter your transaction hash")}
-            <button type="submit" class="nx-btn nx-btn-primary" style="width:100%">
-              Submit Deposit Request
-            </button>
-          </form>
-          ${formNotice(
-            "Your request stays pending until an administrator verifies the transaction. Submitting this form does not automatically credit coins."
-          )}
+        <div class="nx-card" id="nxDepositStep2">
+          <h3>Step 2 — Send & Verify</h3>
+          <p class="nx-muted nx-small">
+            Create a deposit request first to see the treasury address and QR code.
+          </p>
         </div>
       </div>
     `;
   }
 
-  async function renderDeposits() {
-    const result = await apiGet("/deposits");
-    const deposits = result.deposits || [];
-
-    const rows = deposits.map(item => tableRow([
-      escapeHTML(item.id),
-      money(item.amount_usdt ?? item.amount ?? 0),
-      money(item.coin_amount ?? 0),
-      money(item.unlocked_coins ?? 0),
-      money(item.locked_coins ?? 0),
-      escapeHTML(item.txid || item.transaction_hash || "—"),
-      badge(item.status),
-      shortDate(item.created_at)
-    ]));
-
-    return `
-      ${pageHeading("Deposit History", "Your deposit requests and their review status.",
-        `<button class="nx-btn nx-btn-primary" data-page="deposit">＋ New Deposit</button>`)}
-      <div class="nx-card">
-        ${tableHTML(
-          ["ID", "USDT", "Coins", "Unlocked", "Locked", "Transaction Hash", "Status", "Date"],
-          rows,
-          "You have not submitted any deposit requests yet."
-        )}
-      </div>
-    `;
-  }
 
   /* ==========================================================
      WITHDRAWALS
