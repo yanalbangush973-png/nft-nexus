@@ -141,7 +141,8 @@
     adminTreasury: "Treasury",
        adminSettings: "Platform Settings",
       adminBanners: "Banners & Promotions",
-    adminNetworks: "Deposit Networks",
+      adminNetworks: "Deposit Networks",
+    adminCampaigns: "Referral Campaign",
     adminReferrals: "Referral Approvals",
     adminMembership: "Membership Levels"
   };
@@ -885,8 +886,9 @@
               ${navButton("adminOrders", "Manage Orders", "▤")}
               ${navButton("adminNFTs", "Manage NFTs", "◇")}
                            ${navButton("adminTreasury", "Treasury", "◈")}
-              ${navButton("adminNetworks", "Deposit Networks", "◉")}
-                            ${navButton("adminReferrals", "Referral Approvals", "♧")}
+                           ${navButton("adminNetworks", "Deposit Networks", "◉")}
+              ${navButton("adminCampaigns", "Referral Campaign", "◆")}
+                   ${navButton("adminReferrals", "Referral Approvals", "♧")}
               ${navButton("adminMembership", "Membership Levels", "★")}
               ${navButton("adminBanners", "Banners", "▣")}
 
@@ -2058,6 +2060,112 @@
       if (msgEl) msgEl.textContent = err.message || "Save failed.";
     }
   };
+  window.nxAdminReviewReward = async function (id, action) {
+    const msgEl = document.getElementById("nx-reward-msg-" + id);
+    if (msgEl) msgEl.textContent = "Processing...";
+
+    try {
+      const res = await apiPatch(
+        "/admin/campaign-rewards/" + id + "/review",
+        { action: action }
+      );
+
+      if (!res || !res.success) {
+        if (msgEl) msgEl.textContent = (res && res.message) || "Failed.";
+        return;
+      }
+
+      if (msgEl) {
+        msgEl.innerHTML =
+          '<span style="color:#4ade80;font-weight:800">✅ ' +
+          (action === "approve" ? "Approved" : "Rejected") +
+          "</span>";
+      }
+
+      setTimeout(function () { location.reload(); }, 900);
+    } catch (err) {
+      if (msgEl) msgEl.textContent = err.message || "Failed.";
+    }
+  };
+
+  async function renderAdminCampaigns() {
+    if (!requireAdmin()) return "";
+
+    const campRes = await apiGet("/admin/campaigns");
+    const rewardRes = await apiGet("/admin/campaign-rewards");
+
+    const campaigns = campRes.campaigns || [];
+    const tiers = campRes.tiers || [];
+    const rewards = rewardRes.rewards || [];
+
+    const campaign = campaigns[0];
+
+    const tierRows = tiers.map(t =>
+      tableRow([
+        money(t.min_funding) + " USDT",
+        money(t.bonus_amount) + " USDT",
+        badge(t.active ? "active" : "inactive")
+      ])
+    );
+
+    const rewardRows = rewards.map(r =>
+      tableRow([
+        escapeHTML(r.id),
+        escapeHTML(r.inviter_email || r.inviter_id),
+        escapeHTML(r.referred_email || r.referred_id),
+        money(r.funding_amount),
+        money(r.bonus_amount),
+        badge(r.status),
+        shortDate(r.created_at),
+        r.status === "pending"
+          ? `<button class="nx-btn nx-btn-primary"
+               style="padding:6px 10px;font-size:12px"
+               onclick="nxAdminReviewReward(${r.id}, 'approve')">Approve</button>
+             <button class="nx-btn nx-btn-secondary"
+               style="padding:6px 10px;font-size:12px"
+               onclick="nxAdminReviewReward(${r.id}, 'reject')">Reject</button>
+             <div id="nx-reward-msg-${r.id}" class="nx-muted nx-small"></div>`
+          : "—"
+      ])
+    );
+
+    return `
+      ${pageHeading("Referral Campaign", "Special referral activation campaign rewards.")}
+
+      ${campaign ? `
+        <div class="nx-card">
+          <h3>${escapeHTML(campaign.name)}</h3>
+          <div class="nx-muted nx-small" style="margin-top:8px">
+            ${shortDate(campaign.starts_at)} → ${shortDate(campaign.ends_at)}
+          </div>
+          <div style="margin-top:8px">
+            Status: ${badge(campaign.active ? "active" : "inactive")}
+          </div>
+        </div>
+
+        <div class="nx-card" style="margin-top:18px">
+          ${pageHeading("Reward Tiers")}
+          ${tierRows.length
+            ? tableHTML(["Min Funding", "Inviter Bonus", "Status"], tierRows, "")
+            : emptyState("No tiers", "Add tiers in the database.")}
+        </div>
+      ` : emptyState("No campaign", "Create a campaign first.")}
+
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("Campaign Rewards", "Approve or reject pending rewards.")}
+        ${rewardRows.length
+          ? tableHTML(
+              ["ID", "Inviter", "Referred", "Funding", "Bonus", "Status", "Date", "Action"],
+              rewardRows,
+              ""
+            )
+          : emptyState(
+              "No rewards yet",
+              "Rewards appear when a referred user makes their first deposit during the campaign."
+            )}
+      </div>
+    `;
+  }
 
   async function renderAdminNetworks() {
     if (!requireAdmin()) return "";
@@ -2788,8 +2896,11 @@
            case "adminBanners":
         return renderAdminBanners();
 
-      case "adminNetworks":
+            case "adminNetworks":
         return renderAdminNetworks();
+
+      case "adminCampaigns":
+        return renderAdminCampaigns();
 
       case "adminSettings": return renderAdminSettings();
 
