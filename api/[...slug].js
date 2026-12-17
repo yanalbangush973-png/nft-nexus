@@ -1944,6 +1944,87 @@ app.post(
     res.json({ success: true, ...result });
   })
 );
+/* ============================================================
+   ADMIN — DEPOSIT NETWORKS
+   ============================================================ */
+
+app.get(
+  "/api/admin/networks",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const result = await pool.query(
+      `SELECT * FROM nx_networks ORDER BY network_code`
+    );
+
+    res.json({ success: true, networks: result.rows });
+  })
+);
+
+app.patch(
+  "/api/admin/networks/:code",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const code = String(req.params.code || "").toUpperCase();
+    const address = cleanText(req.body.treasury_address, 250);
+    const enabled = req.body.is_enabled;
+    const confirmations = req.body.confirmations_required;
+
+    if (!code) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid network code."
+      });
+    }
+
+    if (!address) {
+      return res.status(400).json({
+        success: false,
+        message: "Treasury address is required."
+      });
+    }
+
+    if (code === "TRC20" && !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid TRON address. It must start with T and be 34 characters."
+      });
+    }
+
+    if (code === "BEP20" && !/^0x[0-9a-fA-F]{40}$/.test(address)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid BSC address. It must start with 0x and be 42 characters."
+      });
+    }
+
+    const updated = await pool.query(
+      `UPDATE nx_networks
+          SET treasury_address = $2,
+              is_enabled = COALESCE($3, is_enabled),
+              confirmations_required = COALESCE($4, confirmations_required),
+              updated_at = NOW()
+        WHERE network_code = $1
+        RETURNING *`,
+      [
+        code,
+        address,
+        typeof enabled === "boolean" ? enabled : null,
+        Number.isFinite(Number(confirmations)) ? Number(confirmations) : null
+      ]
+    );
+
+    if (!updated.rows.length) {
+      return res.status(404).json({
+        success: false,
+        message: "Network not found."
+      });
+    }
+
+    res.json({ success: true, network: updated.rows[0] });
+  })
+);
 
 /* ============================================================
    WITHDRAWALS
