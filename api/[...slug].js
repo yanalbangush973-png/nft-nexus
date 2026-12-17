@@ -23,6 +23,7 @@
 const express = require("express");
 const { Pool } = require("pg");
 const crypto = require("crypto");
+const { verifyDeposit } = require("../nx-chains");
 const path = require("path");
 require("dotenv").config();
 
@@ -974,22 +975,291 @@ app.get(
     });
   })
 );
-
 /* ============================================================
-   DEPOSITS
+   DEPOSITS — BLOCKCHAIN VERIFIED
    ============================================================ */
 
-app.post(
-  "/api/deposit",
+app.get(
+  "/api/deposits/config",
   authenticateToken,
   asyncHandler(async (req, res) => {
-    const amount = positiveAmount(req.body.amount_usdt || req.body.amount);
-    const txid = cleanText(req.body.transaction_hash || req.body.txid, 180);
+    const result = await pool.query(
+      `SELECT network_code, display_name, token_symbol,
+              treasury_address, explorer_url, confirmations_required
+         FROM nx_networks
+        WHERE is_enabled = TRUE
+        ORDER BY network_code`
+    );
 
-    if (!amount || !txid) {
+    const minimum = Number(await getSetting("minimum_deposit", "100"));
+
+    res.json({
+      success: true,
+      minimum_deposit: minimum,
+      networks: result.rows.map(r => ({
+        code: r.network_code,
+        name: r.display_name,
+        token: r.token_symbol,
+        address: r.treasury_address,
+        explorer: r.explorer_url,
+        confirmations: r.confirmations_required
+      }))
+    });
+  })
+);
+/* ---------- Deposit config ---------- */
+
+app.get(
+  "/api/deposits/config",
+  authenticateToken,
+  asyncHandler(async (req, res) => {
+    const result = await pool.query(
+      `SELECT network_code, display_name, token_symbol,
+              treasury_address, explorer_url, confirmations_required
+         FROM nx_networks
+        WHERE is_enabled = TRUE
+        ORDER BY network_code`
+    );
+
+    const minimum = Number(await getSetting("minimum_deposit", "100"));
+
+    res.json({
+      success: true,
+      minimum_deposit: minimum,
+      networks: result.rows.map(r => ({
+        code: r.network_code,
+        name: r.display_name,
+        token: r.token_symbol,
+        address: r.treasury_address,
+        explorer: r.explorer_url,
+        confirmations: r.confirmations_required
+      }))
+    });
+  })
+);
+
+/* ---------- Core verification + credit ---------- */
+
+async function verifyAndCreditDeposit(client, depositId, userId, txHash) {
+  const found = await client.query(
+    `SELECT * FROM nx_deposits
+      WHERE id = $1 AND user_id = $2
+      FOR UPDATE`,
+    [depositId, userId]
+  );
+
+  if (!found.rows.length) throw new Error("Deposit not found.");
+
+  const dep = found.rows[0];
+
+  if (["credited", "rejected"].includes(dep.status)) {
+    throw new Error(`This deposit is already ${dep.status}.`);
+  }
+
+  const dup = await client.query(
+    `SELECT id FROM nx_deposits
+      WHERE network = $1
+        AND transaction_hash = $2
+        AND id <> $3
+      LIMIT 1`,
+    [dep.network, txHash, depositId]
+  );
+
+  if (dup.rows.length) {
+    throw new Error("This transaction hash has already been used.");
+  }
+
+  const netRow = await client.query(
+    `SELECT * FROM nx_networks WHERE network_code = $1 LIMIT 1`,
+    [dep.network]
+  );
+
+  if (!netRow.rows.length) throw new Error("Network configuration missing.");
+
+  const n = netRow.rows[0];
+
+  await client.query(
+    `UPDATE nx_deposits
+        SET transaction_hash = $2,
+            status = 'verifying',
+            verification_message = NULL
+      WHERE id = $1`,
+    [depositId, txHash]
+  );
+
+  let check;
+
+  try {
+    check = await verifyDeposit({
+      network: n.network_code,
+      txHash,
+      treasuryAddress: n.treasury_address,
+      tokenContract: n.token_contract,
+      minAmount: Number(dep.requested_amount || dep.amount),
+      confirmationsRequired: Number(n.confirmations_required || 19)
+    });
+  } catch (err) {
+    await client.query(
+      `UPDATE nx_deposits
+          SET status = 'submitted',
+              verification_message = $2
+        WHERE id = $1`,
+      [depositId, `Provider error: ${err.message}`]
+    );
+
+    throw new Error(
+      "Blockchain provider is unavailable. Please try again shortly."
+    );
+  }
+
+  if (!check.ok) {
+    if (check.retry) {
+      await client.query(
+        `UPDATE nx_deposits
+            SET status = 'submitted',
+                confirmations = $2,
+                verification_message = $3
+          WHERE id = $1`,
+        [depositId, check.confirmations || 0, check.reason]
+      );
+
+      return { status: "submitted", message: check.reason };
+    }
+
+    if (check.review) {
+      await client.query(
+        `UPDATE nx_deposits
+            SET status = 'verifying',
+                received_amount = $2,
+                confirmations = $3,
+                verification_message = $4
+          WHERE id = $1`,
+        [depositId, check.received || 0, check.confirmations || 0, check.reason]
+      );
+
+      return { status: "verifying", message: check.reason };
+    }
+
+    await client.query(
+      `UPDATE nx_deposits
+          SET status = 'rejected',
+              verification_message = $2
+        WHERE id = $1`,
+      [depositId, check.reason]
+    );
+
+    throw new Error(check.reason);
+  }
+
+  const received = Number(check.amount);
+  const rate = Number(await getSetting("token_rate", "1", client));
+
+  if (!Number.isFinite(rate) || rate <= 0) {
+    throw new Error("Invalid coin conversion rate.");
+  }
+
+  const coinAmount = Number((received * rate).toFixed(2));
+
+  await getWallet(client, userId);
+
+  await client.query(
+    `UPDATE nx_wallets
+        SET balance = balance + $2,
+            total_deposit = total_deposit + $2,
+            updated_at = NOW()
+      WHERE user_id = $1`,
+    [userId, coinAmount]
+  );
+
+  await client.query(
+    `UPDATE nx_deposits
+        SET status = 'credited',
+            received_amount = $2,
+            coin_amount = $3,
+            unlocked_coins = $3,
+            locked_coins = 0,
+            transfer_event_index = $4,
+            confirmations = $5,
+            verified_at = NOW(),
+            credited_at = NOW(),
+            verification_message = NULL
+      WHERE id = $1`,
+    [depositId, received, coinAmount, check.eventIndex, check.confirmations]
+  );
+
+  await addLedger(
+    client,
+    userId,
+    "deposit",
+    coinAmount,
+    "in",
+    String(depositId),
+    `Deposit credited (${n.network_code})`
+  );
+
+  await addTransaction(
+    client,
+    userId,
+    "deposit",
+    coinAmount,
+    "approved",
+    `Deposit credited via ${n.network_code}`,
+    String(depositId)
+  );
+
+  return {
+    status: "credited",
+    amount: received,
+    coins: coinAmount,
+    message: "Deposit verified and credited."
+  };
+}
+
+/* ---------- Submit transaction hash ---------- */
+
+app.post(
+  "/api/deposits/:id/submit",
+  authenticateToken,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const txHash = cleanText(
+      req.body.transaction_hash || req.body.txid,
+      200
+    );
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
       return res.status(400).json({
         success: false,
-        message: "Valid amount and transaction hash are required."
+        message: "Invalid deposit ID."
+      });
+    }
+
+    if (!txHash) {
+      return res.status(400).json({
+        success: false,
+        message: "Transaction hash is required."
+      });
+    }
+
+    const result = await withTransaction(async client => {
+      return verifyAndCreditDeposit(client, id, req.user.id, txHash);
+    });
+
+    res.json({ success: true, ...result });
+  })
+);
+
+app.post(
+  "/api/deposits",
+  authenticateToken,
+  asyncHandler(async (req, res) => {
+    const network = cleanText(req.body.network, 20).toUpperCase();
+    const amount = positiveAmount(req.body.amount);
+
+    if (!network || !amount) {
+      return res.status(400).json({
+        success: false,
+        message: "Network and amount are required."
       });
     }
 
@@ -1002,27 +1272,306 @@ app.post(
       });
     }
 
-    const duplicate = await pool.query(
-      `SELECT id FROM nx_deposits WHERE transaction_hash = $1 LIMIT 1`,
-      [txid]
+    const net = await pool.query(
+      `SELECT * FROM nx_networks
+        WHERE network_code = $1 AND is_enabled = TRUE
+        LIMIT 1`,
+      [network]
     );
 
-    if (duplicate.rows.length) {
-      return res.status(409).json({
+    if (!net.rows.length) {
+      return res.status(400).json({
         success: false,
-        message: "This transaction hash has already been submitted."
+        message: "This network is not available."
       });
     }
 
-    const network = await getSetting("deposit_network", "TRC20");
+    const n = net.rows[0];
+    const expiryHours = Number(await getSetting("deposit_expiry_hours", "24"));
 
-    const result = await pool.query(
+    const inserted = await pool.query(
       `INSERT INTO nx_deposits
-         (user_id, amount, network, transaction_hash, status)
-       VALUES ($1, $2, $3, $4, 'pending')
+         (user_id, amount, network, token_symbol, requested_amount,
+          receiving_address, status, expires_at)
+       VALUES ($1, $2, $3, $4, $2, $5, 'pending',
+               NOW() + ($6 || ' hours')::interval)
        RETURNING *`,
-      [req.user.id, amount, network, txid]
+      [
+        req.user.id,
+        amount,
+        n.network_code,
+        n.token_symbol,
+        n.treasury_address,
+        String(expiryHours)
+      ]
     );
+
+    res.status(201).json({
+      success: true,
+      deposit: inserted.rows[0],
+      payment: {
+        network: n.network_code,
+        network_name: n.display_name,
+        address: n.treasury_address,
+        amount,
+        token: n.token_symbol,
+        expires_at: inserted.rows[0].expires_at
+      }
+    });
+  })
+);
+
+app.post(
+  "/api/deposits/:id/submit",
+  authenticateToken,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const txHash = cleanText(
+      req.body.transaction_hash || req.body.txid,
+      200
+    );
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid deposit ID."
+      });
+    }
+
+    if (!txHash) {
+      return res.status(400).json({
+        success: false,
+        message: "Transaction hash is required."
+      });
+    }
+
+    const result = await withTransaction(async client => {
+      const found = await client.query(
+        `SELECT * FROM nx_deposits
+          WHERE id = $1 AND user_id = $2
+          FOR UPDATE`,
+        [id, req.user.id]
+      );
+
+      if (!found.rows.length) throw new Error("Deposit not found.");
+
+      const dep = found.rows[0];
+
+      if (["credited", "rejected"].includes(dep.status)) {
+        throw new Error(`This deposit is already ${dep.status}.`);
+      }
+
+      const dup = await client.query(
+        `SELECT id FROM nx_deposits
+          WHERE network = $1
+            AND transaction_hash = $2
+            AND id <> $3
+          LIMIT 1`,
+        [dep.network, txHash, id]
+      );
+
+      if (dup.rows.length) {
+        throw new Error("This transaction hash has already been used.");
+      }
+
+      const netRow = await client.query(
+        `SELECT * FROM nx_networks WHERE network_code = $1 LIMIT 1`,
+        [dep.network]
+      );
+
+      if (!netRow.rows.length) throw new Error("Network configuration missing.");
+
+      const n = netRow.rows[0];
+
+      await client.query(
+        `UPDATE nx_deposits
+            SET transaction_hash = $2,
+                status = 'verifying',
+                verification_message = NULL
+          WHERE id = $1`,
+        [id, txHash]
+      );
+
+      let check;
+
+      try {
+        check = await verifyDeposit({
+          network: n.network_code,
+          txHash,
+          treasuryAddress: n.treasury_address,
+          tokenContract: n.token_contract,
+          minAmount: Number(dep.requested_amount || dep.amount),
+          confirmationsRequired: Number(n.confirmations_required || 19)
+        });
+      } catch (err) {
+        await client.query(
+          `UPDATE nx_deposits
+              SET status = 'submitted',
+                  verification_message = $2
+            WHERE id = $1`,
+          [id, `Provider error: ${err.message}`]
+        );
+
+        throw new Error(
+          "Blockchain provider is unavailable. Please try again shortly."
+        );
+      }
+
+      if (!check.ok) {
+        if (check.retry) {
+          await client.query(
+            `UPDATE nx_deposits
+                SET status = 'submitted',
+                    confirmations = $2,
+                    verification_message = $3
+              WHERE id = $1`,
+            [id, check.confirmations || 0, check.reason]
+          );
+
+          return { status: "submitted", message: check.reason };
+        }
+
+        if (check.review) {
+          await client.query(
+            `UPDATE nx_deposits
+                SET status = 'verifying',
+                    received_amount = $2,
+                    confirmations = $3,
+                    verification_message = $4
+              WHERE id = $1`,
+            [id, check.received || 0, check.confirmations || 0, check.reason]
+          );
+
+          return { status: "verifying", message: check.reason };
+        }
+
+        await client.query(
+          `UPDATE nx_deposits
+              SET status = 'rejected',
+                  verification_message = $2
+            WHERE id = $1`,
+          [id, check.reason]
+        );
+
+        throw new Error(check.reason);
+      }
+
+      const creditAmount = Number(check.amount);
+
+      await client.query(
+        `UPDATE nx_deposits
+            SET status = 'credited',
+                received_amount = $2,
+                transfer_event_index = $3,
+                confirmations = $4,
+                verified_at = NOW(),
+                credited_at = NOW(),
+                verification_message = NULL
+          WHERE id = $1`,
+        [id, creditAmount, check.eventIndex, check.confirmations]
+      );
+
+      await client.query(
+        `UPDATE nx_wallets
+            SET balance = balance + $2, updated_at = NOW()
+          WHERE user_id = $1`,
+        [req.user.id, creditAmount]
+      );
+
+      await addLedger(
+        client,
+        req.user.id,
+        "deposit_credit",
+        creditAmount,
+        "in",
+        String(id),
+        `Deposit credited (${n.network_code})`
+      );
+
+      await addTransaction(
+        client,
+        req.user.id,
+        "deposit",
+        creditAmount,
+        "completed",
+        `Deposit credited via ${n.network_code}`,
+        String(id)
+      );
+
+      return {
+        status: "credited",
+        amount: creditAmount,
+        message: "Deposit credited successfully."
+      };
+    });
+
+    res.json({ success: true, ...result });
+  })
+);
+app.post(
+  "/api/deposit",
+  authenticateToken,
+  asyncHandler(async (req, res) => {
+    const amount = positiveAmount(req.body.amount_usdt || req.body.amount);
+    const txid = cleanText(req.body.transaction_hash || req.body.txid, 200);
+    const networkCode = cleanText(req.body.network, 20).toUpperCase();
+
+    if (!amount) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid amount is required."
+      });
+    }
+
+    const minimum = Number(await getSetting("minimum_deposit", "100"));
+
+    if (amount < minimum) {
+      return res.status(400).json({
+        success: false,
+        message: `Minimum deposit is ${minimum} USDT.`
+      });
+    }
+
+    const fallback = await getSetting("deposit_network", "TRC20");
+    const wanted = networkCode || String(fallback).toUpperCase();
+
+    const net = await pool.query(
+      `SELECT * FROM nx_networks
+        WHERE network_code = $1 AND is_enabled = TRUE
+        LIMIT 1`,
+      [wanted]
+    );
+
+    if (!net.rows.length) {
+      return res.status(400).json({
+        success: false,
+        message: "This network is not available for deposits."
+      });
+    }
+
+    const n = net.rows[0];
+    const expiryHours = Number(await getSetting("deposit_expiry_hours", "24"));
+
+    const inserted = await pool.query(
+      `INSERT INTO nx_deposits
+         (user_id, amount, network, token_symbol, requested_amount,
+          receiving_address, transaction_hash, status, expires_at)
+       VALUES ($1, $2, $3, $4, $2, $5, $6, $7,
+               NOW() + ($8 || ' hours')::interval)
+       RETURNING *`,
+      [
+        req.user.id,
+        amount,
+        n.network_code,
+        n.token_symbol,
+        n.treasury_address,
+        txid || null,
+        txid ? "submitted" : "pending",
+        String(expiryHours)
+      ]
+    );
+
+    const deposit = inserted.rows[0];
 
     await addTransaction(
       pool,
@@ -1030,192 +1579,91 @@ app.post(
       "deposit_request",
       amount,
       "pending",
-      "Deposit request submitted (USDT).",
-      String(result.rows[0].id)
+      `Deposit request created (${n.network_code}).`,
+      String(deposit.id)
     );
+
+    let verification = null;
+
+    if (txid) {
+      try {
+        verification = await withTransaction(async client => {
+          return verifyAndCreditDeposit(client, deposit.id, req.user.id, txid);
+        });
+      } catch (err) {
+        verification = { status: "error", message: err.message };
+      }
+    }
 
     res.status(201).json({
       success: true,
-      message: "Deposit request submitted for admin verification.",
-      deposit: result.rows[0]
+      message: txid
+        ? "Deposit submitted for verification."
+        : "Deposit request created. Send USDT to the address below.",
+      deposit,
+      payment: {
+        network: n.network_code,
+        network_name: n.display_name,
+        address: n.treasury_address,
+        amount,
+        token: n.token_symbol,
+        expires_at: deposit.expires_at
+      },
+      verification
     });
   })
 );
 
-app.get(
-  "/api/deposits",
+app.post(
+  "/api/admin/deposits/:id/recheck",
   authenticateToken,
+  requireAdmin,
   asyncHandler(async (req, res) => {
-    const { limit, offset, page } = pagination(req);
+    const id = Number(req.params.id);
 
-    const result = await pool.query(
-      `SELECT d.*,
-              d.amount AS amount_usdt,
-              d.transaction_hash AS txid
-       FROM nx_deposits d
-       WHERE d.user_id = $1
-       ORDER BY d.created_at DESC
-       LIMIT $2 OFFSET $3`,
-      [req.user.id, limit, offset]
-    );
-
-    res.json({
-      success: true,
-      page,
-      deposits: result.rows,
-      requests: result.rows
-    });
-  })
-);
-
-async function reviewDeposit(req, res) {
-  const depositId = Number(req.params.id);
-  const action = String(req.body.action || req.body.status || "").toLowerCase();
-  const note = cleanText(req.body.admin_note || req.body.note, 500);
-
-  if (!Number.isSafeInteger(depositId) || depositId <= 0) {
-    return res.status(400).json({
-      success: false,
-      message: "Invalid deposit ID."
-    });
-  }
-
-  if (!["approve", "approved", "reject", "rejected"].includes(action)) {
-    return res.status(400).json({
-      success: false,
-      message: "Action must be approve or reject."
-    });
-  }
-
-  const approving = action === "approve" || action === "approved";
-
-  const deposit = await withTransaction(async client => {
-    const found = await client.query(
-      `SELECT * FROM nx_deposits WHERE id = $1 FOR UPDATE`,
-      [depositId]
-    );
-
-    if (!found.rows.length) throw new Error("Deposit not found.");
-
-    const row = found.rows[0];
-
-    if (row.status !== "pending") {
-      throw new Error("This deposit has already been reviewed.");
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid deposit ID."
+      });
     }
 
-    if (!approving) {
-      const updated = await client.query(
-        `UPDATE nx_deposits
-         SET status = 'rejected',
-             admin_note = $2,
-             reviewed_by = $3,
-             reviewed_at = NOW()
-         WHERE id = $1
-         RETURNING *`,
-        [depositId, note, req.user.id]
-      );
+    const found = await pool.query(
+      `SELECT id, user_id, transaction_hash
+         FROM nx_deposits
+        WHERE id = $1`,
+      [id]
+    );
 
-      await addTransaction(
+    if (!found.rows.length) {
+      return res.status(404).json({
+        success: false,
+        message: "Deposit not found."
+      });
+    }
+
+    const dep = found.rows[0];
+
+    if (!dep.transaction_hash) {
+      return res.status(400).json({
+        success: false,
+        message: "No transaction hash on this deposit."
+      });
+    }
+
+    const result = await withTransaction(async client => {
+      return verifyAndCreditDeposit(
         client,
-        row.user_id,
-        "deposit",
-        row.amount,
-        "rejected",
-        note || "Deposit request rejected.",
-        String(depositId)
+        dep.id,
+        dep.user_id,
+        dep.transaction_hash
       );
+    });
 
-      return updated.rows[0];
-    }
-
-    const rate = Number(await getSetting("token_rate", "1", client));
-
-    if (!Number.isFinite(rate) || rate <= 0) {
-      throw new Error("Invalid coin conversion rate.");
-    }
-
-    const coinAmount = Number((Number(row.amount) * rate).toFixed(2));
-
-    await getWallet(client, row.user_id);
-
-    await client.query(
-      `UPDATE nx_wallets
-       SET balance = balance + $2,
-           total_deposit = total_deposit + $2,
-           updated_at = NOW()
-       WHERE user_id = $1`,
-      [row.user_id, coinAmount]
-    );
-
-    await client.query(
-      `UPDATE nx_deposits
-       SET status = 'approved',
-           coin_amount = $2,
-           unlocked_coins = $2,
-           locked_coins = 0,
-           reviewed_by = $3,
-           reviewed_at = NOW(),
-           admin_note = $4
-       WHERE id = $1`,
-      [depositId, coinAmount, req.user.id, note]
-    );
-
-    await addLedger(
-      client,
-      row.user_id,
-      "deposit",
-      coinAmount,
-      "in",
-      String(depositId),
-      "Deposit approved"
-    );
-
-    await addTransaction(
-      client,
-      row.user_id,
-      "deposit",
-      coinAmount,
-      "approved",
-      "Deposit approved and credited.",
-      String(depositId)
-    );
-
-    return { ...row, status: "approved", coin_amount: coinAmount };
-  });
-
-  res.json({
-    success: true,
-    message: approving ? "Deposit approved and credited." : "Deposit rejected.",
-    deposit
-  });
-}
-
-app.patch(
-  "/api/admin/deposits/:id/review",
-  authenticateToken,
-  requireAdmin,
-  asyncHandler(reviewDeposit)
-);
-
-app.patch(
-  "/api/admin/deposits/:id/approve",
-  authenticateToken,
-  requireAdmin,
-  asyncHandler((req, res) => {
-    req.body.action = "approve";
-    return reviewDeposit(req, res);
+    res.json({ success: true, ...result });
   })
 );
 
-app.patch(
-  "/api/admin/deposits/:id/reject",
-  authenticateToken,
-  requireAdmin,
-  asyncHandler((req, res) => {
-    req.body.action = "reject";
-    return reviewDeposit(req, res);
-  })
-);
 /* ============================================================
    WITHDRAWALS
    ============================================================ */
