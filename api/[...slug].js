@@ -1248,6 +1248,90 @@ async function nxGrantReferralBonus(client, referredUserId, depositId, amount) {
 
   return { referrerId: referrerId, coins: coins, bonusId: ins.rows[0].id };
 }
+/* ============================================================
+   CAMPAIGN — referral activation rewards
+   ============================================================ */
+
+async function nxCreateCampaignReward(
+  client,
+  referredUserId,
+  depositId,
+  fundingAmount
+) {
+  const enabled = await nxSettingBool(client, "campaign_enabled", true);
+  if (!enabled) return null;
+
+  const camp = await client.query(
+    `SELECT * FROM nx_campaigns
+      WHERE kind = 'referral_activation'
+        AND active = TRUE
+        AND NOW() BETWEEN starts_at AND ends_at
+      ORDER BY id DESC
+      LIMIT 1`
+  );
+  if (!camp.rows.length) return null;
+
+  const campaign = camp.rows[0];
+
+  const tree = await client.query(
+    `SELECT referrer_id FROM nx_referral_tree WHERE user_id = $1 LIMIT 1`,
+    [referredUserId]
+  );
+  if (!tree.rows.length) return null;
+
+  const inviterId = tree.rows[0].referrer_id;
+  if (!inviterId || String(inviterId) === String(referredUserId)) return null;
+
+  const approved = await client.query(
+    `SELECT COUNT(*)::int AS total
+       FROM nx_deposits
+      WHERE user_id = $1
+        AND status IN ('approved', 'credited')`,
+    [referredUserId]
+  );
+  if (Number(approved.rows[0] && approved.rows[0].total || 0) > 1) return null;
+
+  const tier = await client.query(
+    `SELECT id, min_funding, bonus_amount
+       FROM nx_campaign_tiers
+      WHERE campaign_id = $1
+        AND active = TRUE
+        AND min_funding <= $2
+      ORDER BY min_funding DESC
+      LIMIT 1`,
+    [campaign.id, fundingAmount]
+  );
+  if (!tier.rows.length) return null;
+
+  const t = tier.rows[0];
+
+  const ins = await client.query(
+    `INSERT INTO nx_campaign_rewards
+       (campaign_id, tier_id, inviter_id, referred_id, deposit_id,
+        funding_amount, bonus_amount, status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
+     ON CONFLICT (campaign_id, referred_id) DO NOTHING
+     RETURNING id`,
+    [
+      campaign.id,
+      t.id,
+      inviterId,
+      referredUserId,
+      depositId,
+      fundingAmount,
+      t.bonus_amount
+    ]
+  );
+
+  if (!ins.rows.length) return null;
+
+  return {
+    rewardId: ins.rows[0].id,
+    inviterId: inviterId,
+    bonus: Number(t.bonus_amount),
+    tier: Number(t.min_funding)
+  };
+}
 
 async function verifyAndCreditDeposit(client, depositId, userId, txHash) {
   txHash = String(txHash || "").trim();
@@ -1448,6 +1532,7 @@ async function verifyAndCreditDeposit(client, depositId, userId, txHash) {
   let bonusCoins = 0;
   let referralBonus = null;
   let upgrade = null;
+  let campaignReward = null;
 
   try {
     bonusCoins = await nxCalculateDepositBonus(client, userId, received);
@@ -1471,17 +1556,21 @@ async function verifyAndCreditDeposit(client, depositId, userId, txHash) {
     referralBonus = await nxGrantReferralBonus(
       client, userId, depositId, received
     );
-
     upgrade = await nxEvaluateMembershipUpgrade(client, userId);
+
+    campaignReward = await nxCreateCampaignReward(
+      client, userId, depositId, received
+    );
   } catch (hookErr) {
     console.error("Reward hook error:", hookErr.message);
   }
 
-  return {
+   return {
     status: "credited",
     bonusCoins: bonusCoins,
     referralBonus: referralBonus,
     upgrade: upgrade,
+    campaignReward: campaignReward,
 
     amount: received,
     coins: coinAmount,
