@@ -2034,6 +2034,73 @@ app.post(
   })
 );
 /* ============================================================
+   CAMPAIGN — user view
+   ============================================================ */
+
+app.get(
+  "/api/campaigns/my-rewards",
+  authenticateToken,
+  asyncHandler(async (req, res) => {
+    const camp = await pool.query(
+      `SELECT id, name, starts_at, ends_at, active
+         FROM nx_campaigns
+        WHERE kind = 'referral_activation' AND active = TRUE
+        ORDER BY id DESC
+        LIMIT 1`
+    );
+
+    if (!camp.rows.length) {
+      return res.json({
+        success: true,
+        campaign: null,
+        tiers: [],
+        rewards: [],
+        totals: { pending: 0, paid: 0 }
+      });
+    }
+
+    const campaign = camp.rows[0];
+
+    const tiers = await pool.query(
+      `SELECT min_funding, bonus_amount
+         FROM nx_campaign_tiers
+        WHERE campaign_id = $1 AND active = TRUE
+        ORDER BY min_funding ASC`,
+      [campaign.id]
+    );
+
+    const rewards = await pool.query(
+      `SELECT id, referred_id, funding_amount, bonus_amount, status, created_at
+         FROM nx_campaign_rewards
+        WHERE campaign_id = $1 AND inviter_id = $2
+        ORDER BY created_at DESC
+        LIMIT 50`,
+      [campaign.id, req.user.id]
+    );
+
+    const totals = await pool.query(
+      `SELECT
+         COALESCE(SUM(CASE WHEN status = 'pending' THEN bonus_amount ELSE 0 END), 0) AS pending,
+         COALESCE(SUM(CASE WHEN status = 'paid' THEN bonus_amount ELSE 0 END), 0) AS paid
+       FROM nx_campaign_rewards
+       WHERE campaign_id = $1 AND inviter_id = $2`,
+      [campaign.id, req.user.id]
+    );
+
+    res.json({
+      success: true,
+      campaign: campaign,
+      tiers: tiers.rows,
+      rewards: rewards.rows,
+      totals: {
+        pending: Number(totals.rows[0].pending || 0),
+        paid: Number(totals.rows[0].paid || 0)
+      }
+    });
+  })
+);
+
+/* ============================================================
    ADMIN — CAMPAIGN
    ============================================================ */
 
