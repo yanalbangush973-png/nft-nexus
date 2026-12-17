@@ -1039,6 +1039,215 @@ app.get(
 );
 
 /* ---------- Core verification + credit ---------- */
+/* ============================================================
+   REWARDS — deposit bonus, referral bonus, membership upgrade
+   ============================================================ */
+
+async function nxSettingNumber(client, key, fallback = 0) {
+  const r = await client.query(
+    `SELECT setting_value FROM nx_settings WHERE setting_key = $1 LIMIT 1`,
+    [key]
+  );
+  if (!r.rows.length) return fallback;
+  const n = Number(r.rows[0].setting_value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+async function nxSettingBool(client, key, fallback = false) {
+  const r = await client.query(
+    `SELECT setting_value FROM nx_settings WHERE setting_key = $1 LIMIT 1`,
+    [key]
+  );
+  if (!r.rows.length) return fallback;
+  const s = String(r.rows[0].setting_value).toLowerCase();
+  return s === "true" || s === "1";
+}
+
+async function nxTeamStats(client, userId) {
+  const direct = await client.query(
+    `SELECT COUNT(*)::int AS total
+       FROM nx_referral_tree
+      WHERE referrer_id = $1`,
+    [userId]
+  );
+
+  const volume = await client.query(
+    `SELECT COALESCE(SUM(d.amount), 0) AS total
+       FROM nx_deposits d
+       JOIN nx_referral_tree t ON t.user_id = d.user_id
+      WHERE t.referrer_id = $1
+        AND d.status IN ('approved', 'credited')`,
+    [userId]
+  );
+
+  return {
+    direct: Number(direct.rows[0] && direct.rows[0].total || 0),
+    volume: Number(volume.rows[0] && volume.rows[0].total || 0)
+  };
+}
+
+async function nxGrantUpgradeGift(client, userId, level) {
+  const enabled = await nxSettingBool(client, "upgrade_gifts_enabled", false);
+  if (!enabled) return null;
+
+  const r = await client.query(
+    `SELECT gift_coins, gift_label
+       FROM nx_upgrade_gifts
+      WHERE level = $1 AND active = TRUE
+      LIMIT 1`,
+    [level]
+  );
+  if (!r.rows.length) return null;
+
+  const coins = Number(r.rows[0].gift_coins || 0);
+  if (coins <= 0) return null;
+
+  await getWallet(client, userId);
+
+  await client.query(
+    `UPDATE nx_wallets
+        SET balance = balance + $2, updated_at = NOW()
+      WHERE user_id = $1`,
+    [userId, coins]
+  );
+
+  await addLedger(
+    client, userId, "upgrade_gift", coins, "in",
+    "LV" + level, "Membership upgrade gift (LV" + level + ")"
+  );
+
+  await addTransaction(
+    client, userId, "upgrade_gift", coins, "approved",
+    "Membership upgrade gift (LV" + level + ")", "LV" + level
+  );
+
+  return { coins: coins, label: r.rows[0].gift_label || null };
+}
+
+async function nxEvaluateMembershipUpgrade(client, userId) {
+  const membership = await client.query(
+    `SELECT level FROM nx_user_memberships WHERE user_id = $1 LIMIT 1`,
+    [userId]
+  );
+
+  const currentLevel = Number(
+    membership.rows[0] && membership.rows[0].level || 1
+  );
+
+  const stats = await nxTeamStats(client, userId);
+
+  const levels = await client.query(
+    `SELECT level, required_direct, required_volume
+       FROM nx_membership_levels
+      ORDER BY level ASC`
+  );
+
+  let target = currentLevel;
+
+  for (const row of levels.rows) {
+    const lvl = Number(row.level);
+    if (lvl <= target) continue;
+
+    const needDirect = Number(row.required_direct || 0);
+    const needVolume = Number(row.required_volume || 0);
+
+    if (stats.direct >= needDirect && stats.volume >= needVolume) {
+      target = lvl;
+    }
+  }
+
+  if (target <= currentLevel) {
+    return { upgraded: false, level: currentLevel, stats: stats };
+  }
+
+  await client.query(
+    `UPDATE nx_user_memberships SET level = $2 WHERE user_id = $1`,
+    [userId, target]
+  );
+
+  const gift = await nxGrantUpgradeGift(client, userId, target);
+
+  return {
+    upgraded: true,
+    from: currentLevel,
+    to: target,
+    gift: gift,
+    stats: stats
+  };
+}
+
+async function nxCalculateDepositBonus(client, userId, amount) {
+  const enabled = await nxSettingBool(client, "deposit_bonus_enabled", false);
+  if (!enabled) return 0;
+
+  const membership = await client.query(
+    `SELECT level FROM nx_user_memberships WHERE user_id = $1 LIMIT 1`,
+    [userId]
+  );
+  const level = Number(membership.rows[0] && membership.rows[0].level || 1);
+
+  const r = await client.query(
+    `SELECT bonus_percent, min_amount, max_bonus
+       FROM nx_deposit_bonus_rules
+      WHERE active = TRUE
+        AND (level IS NULL OR level = $1)
+        AND min_amount <= $2
+      ORDER BY level NULLS LAST, bonus_percent DESC
+      LIMIT 1`,
+    [level, amount]
+  );
+
+  if (!r.rows.length) return 0;
+
+  const pct = Number(r.rows[0].bonus_percent || 0);
+  let bonus = Math.round(amount * pct) / 100;
+
+  const maxBonus = r.rows[0].max_bonus;
+  if (maxBonus !== null && maxBonus !== undefined) {
+    bonus = Math.min(bonus, Number(maxBonus));
+  }
+
+  return Math.round(bonus * 100) / 100;
+}
+
+async function nxGrantReferralBonus(client, referredUserId, depositId, amount) {
+  const enabled = await nxSettingBool(client, "referral_bonus_enabled", false);
+  if (!enabled) return null;
+
+  const tree = await client.query(
+    `SELECT referrer_id FROM nx_referral_tree WHERE user_id = $1 LIMIT 1`,
+    [referredUserId]
+  );
+  if (!tree.rows.length) return null;
+
+  const referrerId = tree.rows[0].referrer_id;
+  if (!referrerId || String(referrerId) === String(referredUserId)) return null;
+
+  const approved = await client.query(
+    `SELECT COUNT(*)::int AS total
+       FROM nx_deposits
+      WHERE user_id = $1
+        AND status IN ('approved', 'credited')`,
+    [referredUserId]
+  );
+  if (Number(approved.rows[0] && approved.rows[0].total || 0) > 1) return null;
+
+  const coins = await nxSettingNumber(client, "referral_bonus_coins", 0);
+  if (coins <= 0) return null;
+
+  const ins = await client.query(
+    `INSERT INTO nx_referral_bonuses
+       (referrer_id, referred_id, deposit_id, amount, reason, status)
+     VALUES ($1, $2, $3, $4, 'first_deposit', 'pending')
+     ON CONFLICT (referrer_id, referred_id, reason) DO NOTHING
+     RETURNING id`,
+    [referrerId, referredUserId, depositId, coins]
+  );
+
+  if (!ins.rows.length) return null;
+
+  return { referrerId: referrerId, coins: coins, bonusId: ins.rows[0].id };
+}
 
 async function verifyAndCreditDeposit(client, depositId, userId, txHash) {
   txHash = String(txHash || "").trim();
@@ -1235,8 +1444,45 @@ async function verifyAndCreditDeposit(client, depositId, userId, txHash) {
     String(depositId)
   );
 
+  /* ---------- REWARD HOOKS ---------- */
+  let bonusCoins = 0;
+  let referralBonus = null;
+  let upgrade = null;
+
+  try {
+    bonusCoins = await nxCalculateDepositBonus(client, userId, received);
+
+    if (bonusCoins > 0) {
+      await getWallet(client, userId);
+
+      await client.query(
+        `UPDATE nx_wallets
+            SET balance = balance + $2, updated_at = NOW()
+          WHERE user_id = $1`,
+        [userId, bonusCoins]
+      );
+
+      await addLedger(
+        client, userId, "deposit_bonus", bonusCoins, "in",
+        String(depositId), "Deposit bonus"
+      );
+    }
+
+    referralBonus = await nxGrantReferralBonus(
+      client, userId, depositId, received
+    );
+
+    upgrade = await nxEvaluateMembershipUpgrade(client, userId);
+  } catch (hookErr) {
+    console.error("Reward hook error:", hookErr.message);
+  }
+
   return {
     status: "credited",
+    bonusCoins: bonusCoins,
+    referralBonus: referralBonus,
+    upgrade: upgrade,
+
     amount: received,
     coins: coinAmount,
     message: "Deposit verified and credited."
