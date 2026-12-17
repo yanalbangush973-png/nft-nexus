@@ -142,7 +142,8 @@
        adminSettings: "Platform Settings",
       adminBanners: "Banners & Promotions",
       adminNetworks: "Deposit Networks",
-    adminCampaigns: "Referral Campaign",
+     adminCampaigns: "Referral Campaign",
+    adminDailyClaims: "Daily Claims",
     adminReferrals: "Referral Approvals",
     adminMembership: "Membership Levels"
   };
@@ -887,7 +888,9 @@
               ${navButton("adminNFTs", "Manage NFTs", "◇")}
                            ${navButton("adminTreasury", "Treasury", "◈")}
                            ${navButton("adminNetworks", "Deposit Networks", "◉")}
-              ${navButton("adminCampaigns", "Referral Campaign", "◆")}
+                      ${navButton("adminCampaigns", "Referral Campaign", "◆")}
+              ${navButton("adminDailyClaims", "Daily Claims", "◐")}
+
                    ${navButton("adminReferrals", "Referral Approvals", "♧")}
               ${navButton("adminMembership", "Membership Levels", "★")}
               ${navButton("adminBanners", "Banners", "▣")}
@@ -2132,6 +2135,97 @@
       if (msgEl) msgEl.textContent = err.message || "Failed.";
     }
   };
+  window.nxAdminSaveDailyClaims = async function () {
+    const enEl = document.getElementById("nx-daily-enabled");
+    const coinsEl = document.getElementById("nx-daily-coins");
+    const msgEl = document.getElementById("nx-daily-msg");
+
+    const enabled = !!(enEl && enEl.checked);
+    const coins = Number(coinsEl && coinsEl.value);
+
+    if (!Number.isFinite(coins) || coins < 0) {
+      if (msgEl) msgEl.textContent = "Enter a valid amount.";
+      return;
+    }
+
+    if (msgEl) msgEl.textContent = "Saving...";
+
+    try {
+      const res = await apiPatch("/admin/daily-claims", {
+        enabled: enabled,
+        coins: coins
+      });
+
+      if (!res || !res.success) {
+        if (msgEl) msgEl.textContent = (res && res.message) || "Save failed.";
+        return;
+      }
+
+      if (msgEl) {
+        msgEl.innerHTML =
+          '<span style="color:#4ade80;font-weight:800">✅ Saved</span>';
+      }
+    } catch (err) {
+      if (msgEl) msgEl.textContent = err.message || "Save failed.";
+    }
+  };
+
+  async function renderAdminDailyClaims() {
+    if (!requireAdmin()) return "";
+
+    const result = await apiGet("/admin/daily-claims");
+    const stats = result.stats || {};
+    const recent = result.recent || [];
+
+    const rows = recent.map(r =>
+      tableRow([
+        escapeHTML(r.email || r.user_id),
+        money(r.amount),
+        shortDate(r.claim_date),
+        shortDate(r.created_at)
+      ])
+    );
+
+    return `
+      ${pageHeading("Daily Claims", "Configure and monitor daily earning rewards.")}
+
+      <div class="nx-card">
+        ${pageHeading("Settings")}
+
+        <div class="nx-field">
+          <label class="nx-label" style="display:flex;align-items:center;gap:8px">
+            <input type="checkbox" id="nx-daily-enabled"
+              ${result.enabled ? "checked" : ""} />
+            Enable daily claims
+          </label>
+        </div>
+
+        <div class="nx-field">
+          <label class="nx-label">Coins per claim</label>
+          <input class="nx-input" id="nx-daily-coins" type="number"
+            min="0" step="0.01" value="${Number(result.coins || 0)}" />
+        </div>
+
+        <button class="nx-btn nx-btn-primary" onclick="nxAdminSaveDailyClaims()">
+          Save Settings
+        </button>
+
+        <div id="nx-daily-msg" class="nx-muted nx-small" style="margin-top:10px"></div>
+      </div>
+
+      <div class="nx-grid" style="margin-top:18px">
+        ${statCard("Total Claims", number(stats.total, 0), "All time", "◈")}
+        ${statCard("Total Paid", money(stats.totalPaid), "Coins distributed", "✓")}
+      </div>
+
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("Recent Claims")}
+        ${rows.length
+          ? tableHTML(["User", "Amount", "Claim Date", "Created"], rows, "")
+          : emptyState("No claims yet", "Claims will appear here.")}
+      </div>
+    `;
+  }
 
   async function renderAdminCampaigns() {
     if (!requireAdmin()) return "";
@@ -2944,8 +3038,12 @@
             case "adminNetworks":
         return renderAdminNetworks();
 
-      case "adminCampaigns":
+           case "adminCampaigns":
         return renderAdminCampaigns();
+
+      case "adminDailyClaims":
+        return renderAdminDailyClaims();
+
 
       case "adminSettings": return renderAdminSettings();
 
