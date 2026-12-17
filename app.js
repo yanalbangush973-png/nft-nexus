@@ -884,7 +884,8 @@
               ${navButton("adminUsers", "Manage Users", "♙")}
               ${navButton("adminOrders", "Manage Orders", "▤")}
               ${navButton("adminNFTs", "Manage NFTs", "◇")}
-              ${navButton("adminTreasury", "Treasury", "◈")}
+                           ${navButton("adminTreasury", "Treasury", "◈")}
+              ${navButton("adminNetworks", "Deposit Networks", "◉")}
                             ${navButton("adminReferrals", "Referral Approvals", "♧")}
               ${navButton("adminMembership", "Membership Levels", "★")}
               ${navButton("adminBanners", "Banners", "▣")}
