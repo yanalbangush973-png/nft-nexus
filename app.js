@@ -1840,7 +1840,7 @@
 
     const rows = members.map(item =>
       tableRow([
-        escapeHTML(item.name || "Member"),    const campaign = campaignData.campaign;
+        escapeHTML(item.name || "Member"),  
     const campaignTiers = campaignData.tiers || [];
     const campaignTotals = campaignData.totals || {};
 
@@ -1884,6 +1884,43 @@
         shortDate(item.created_at)
       ])
     );
+    const campaign = campaignData.campaign;
+    const campaignTiers = campaignData.tiers || [];
+    const campaignTotals = campaignData.totals || {};
+
+    const campaignCard = campaign ? `
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("🎯 Special Campaign", "Referral activation rewards.")}
+
+        <div class="nx-muted nx-small" style="margin-bottom:14px">
+          ${shortDate(campaign.starts_at)} → ${shortDate(campaign.ends_at)}
+        </div>
+
+        <div class="nx-table-wrap">
+          <table class="nx-table">
+            <thead>
+              <tr>
+                <th>Your referral's first deposit</th>
+                <th>You earn</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${campaignTiers.map(t => `
+                <tr>
+                  <td>${money(t.min_funding)} USDT</td>
+                  <td><strong class="nx-gold">${money(t.bonus_amount)} USDT</strong></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="nx-grid" style="margin-top:16px">
+          ${statCard("Pending", money(campaignTotals.pending), "Awaiting approval", "⏳")}
+          ${statCard("Paid", money(campaignTotals.paid), "Credited to wallet", "✓")}
+        </div>
+      </div>
+    ` : "";
 
     return `
       ${pageHeading(
