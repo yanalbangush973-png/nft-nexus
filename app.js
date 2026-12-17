@@ -140,7 +140,8 @@
     adminNFTs: "Manage NFTs",
     adminTreasury: "Treasury",
        adminSettings: "Platform Settings",
-    adminBanners: "Banners & Promotions",
+      adminBanners: "Banners & Promotions",
+    adminNetworks: "Deposit Networks",
     adminReferrals: "Referral Approvals",
     adminMembership: "Membership Levels"
   };
@@ -2019,6 +2020,98 @@
       </div>
     `;
   }
+     window.nxAdminSaveNetwork = async function (code) {
+    const addrEl = document.getElementById("nx-net-addr-" + code);
+    const enEl = document.getElementById("nx-net-enabled-" + code);
+    const confEl = document.getElementById("nx-net-conf-" + code);
+    const msgEl = document.getElementById("nx-net-msg-" + code);
+
+    const treasury_address = ((addrEl && addrEl.value) || "").trim();
+    const is_enabled = !!(enEl && enEl.checked);
+    const confirmations_required = Number(confEl && confEl.value);
+
+    if (!treasury_address) {
+      if (msgEl) msgEl.textContent = "Address required.";
+      return;
+    }
+
+    if (msgEl) msgEl.textContent = "Saving...";
+
+    try {
+      const res = await apiPatch("/admin/networks/" + code, {
+        treasury_address: treasury_address,
+        is_enabled: is_enabled,
+        confirmations_required: confirmations_required
+      });
+
+      if (!res || !res.success) {
+        if (msgEl) msgEl.textContent = (res && res.message) || "Save failed.";
+        return;
+      }
+
+      if (msgEl) {
+        msgEl.innerHTML =
+          '<span style="color:#4ade80;font-weight:800">✅ Saved</span>';
+      }
+    } catch (err) {
+      if (msgEl) msgEl.textContent = err.message || "Save failed.";
+    }
+  };
+
+  async function renderAdminNetworks() {
+    if (!requireAdmin()) return "";
+
+    const result = await apiGet("/admin/networks");
+    const networks = result.networks || [];
+
+    const cards = networks.map(n => `
+      <div class="nx-card" style="margin-bottom:16px">
+        <h3>${escapeHTML(n.network_code)} — ${escapeHTML(n.display_name)}</h3>
+
+        <div class="nx-field">
+          <label class="nx-label">Treasury Address</label>
+          <input class="nx-input" id="nx-net-addr-${escapeHTML(n.network_code)}"
+            value="${escapeHTML(n.treasury_address || "")}"
+            placeholder="${n.network_code === "TRC20" ? "T..." : "0x..."}" />
+        </div>
+
+        <div class="nx-field">
+          <label class="nx-label">Confirmations Required</label>
+          <input class="nx-input" id="nx-net-conf-${escapeHTML(n.network_code)}"
+            type="number" value="${Number(n.confirmations_required || 0)}" />
+        </div>
+
+        <div class="nx-field">
+          <label class="nx-label" style="display:flex;align-items:center;gap:8px">
+            <input type="checkbox" id="nx-net-enabled-${escapeHTML(n.network_code)}"
+              ${n.is_enabled ? "checked" : ""} />
+            Enabled (users can deposit on this network)
+          </label>
+        </div>
+
+        <button class="nx-btn nx-btn-primary"
+          onclick="nxAdminSaveNetwork('${escapeHTML(n.network_code)}')">
+          Save
+        </button>
+
+        <div id="nx-net-msg-${escapeHTML(n.network_code)}"
+          class="nx-muted nx-small" style="margin-top:10px"></div>
+
+        <div class="nx-muted nx-small" style="margin-top:10px">
+          Token: ${escapeHTML(n.token_symbol)} ·
+          Contract: ${escapeHTML(n.token_contract)}
+        </div>
+      </div>
+    `).join("");
+
+    return `
+      ${pageHeading("Deposit Networks", "Manage treasury addresses and network availability.")}
+      ${networks.length
+        ? cards
+        : emptyState("No networks", "Run the database migration first.")}
+    `;
+  }
+
   async function renderAdminBanners() {
     if (!requireAdmin()) return "";
 
@@ -2691,10 +2784,14 @@
       case "adminMembership":
         return renderAdminMembership();
 
-      case "adminBanners":
+           case "adminBanners":
         return renderAdminBanners();
 
+      case "adminNetworks":
+        return renderAdminNetworks();
+
       case "adminSettings": return renderAdminSettings();
+
       default:
         return `<div class="nx-card">${emptyState("Page not found.", "⚠")}</div>`;
     }
