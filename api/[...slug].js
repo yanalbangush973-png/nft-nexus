@@ -2034,6 +2034,169 @@ app.post(
   })
 );
 /* ============================================================
+   ADMIN — CAMPAIGN
+   ============================================================ */
+
+app.get(
+  "/api/admin/campaigns",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const camps = await pool.query(
+      `SELECT * FROM nx_campaigns ORDER BY id DESC`
+    );
+
+    const tiers = await pool.query(
+      `SELECT * FROM nx_campaign_tiers ORDER BY campaign_id, min_funding`
+    );
+
+    res.json({
+      success: true,
+      campaigns: camps.rows,
+      tiers: tiers.rows
+    });
+  })
+);
+
+app.get(
+  "/api/admin/campaign-rewards",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const status = cleanText(req.query.status, 20).toLowerCase();
+
+    const params = [];
+    let where = "";
+
+    if (status && ["pending", "paid", "rejected"].includes(status)) {
+      params.push(status);
+      where = "WHERE r.status = $1";
+    }
+
+    const result = await pool.query(
+      `SELECT r.*,
+              iu.email AS inviter_email,
+              ru.email AS referred_email
+         FROM nx_campaign_rewards r
+         LEFT JOIN nx_users iu ON iu.id = r.inviter_id
+         LEFT JOIN nx_users ru ON ru.id = r.referred_id
+         ${where}
+         ORDER BY r.created_at DESC
+         LIMIT 200`,
+      params
+    );
+
+    res.json({ success: true, rewards: result.rows });
+  })
+);
+
+app.patch(
+  "/api/admin/campaign-rewards/:id/review",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const action = String(req.body.action || "").toLowerCase();
+    const note = cleanText(req.body.note, 500);
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid reward ID."
+      });
+    }
+
+    if (!["approve", "reject"].includes(action)) {
+      return res.status(400).json({
+        success: false,
+        message: "Action must be approve or reject."
+      });
+    }
+
+    try {
+      const result = await withTransaction(async client => {
+        const found = await client.query(
+          `SELECT * FROM nx_campaign_rewards WHERE id = $1 FOR UPDATE`,
+          [id]
+        );
+
+        if (!found.rows.length) throw new Error("Reward not found.");
+
+        const reward = found.rows[0];
+
+        if (reward.status !== "pending") {
+          throw new Error("This reward has already been reviewed.");
+        }
+
+        if (action === "reject") {
+          await client.query(
+            `UPDATE nx_campaign_rewards
+                SET status = 'rejected',
+                    approved_by = $2,
+                    approved_at = NOW(),
+                    note = $3
+              WHERE id = $1`,
+            [id, req.user.id, note]
+          );
+
+          return { status: "rejected" };
+        }
+
+        const coins = Number(reward.bonus_amount);
+
+        await getWallet(client, reward.inviter_id);
+
+        await client.query(
+          `UPDATE nx_wallets
+              SET balance = balance + $2, updated_at = NOW()
+            WHERE user_id = $1`,
+          [reward.inviter_id, coins]
+        );
+
+        await client.query(
+          `UPDATE nx_campaign_rewards
+              SET status = 'paid',
+                  approved_by = $2,
+                  approved_at = NOW(),
+                  note = $3
+            WHERE id = $1`,
+          [id, req.user.id, note]
+        );
+
+        await addLedger(
+          client,
+          reward.inviter_id,
+          "campaign_reward",
+          coins,
+          "in",
+          String(id),
+          "Referral activation campaign reward"
+        );
+
+        await addTransaction(
+          client,
+          reward.inviter_id,
+          "campaign_reward",
+          coins,
+          "approved",
+          "Referral activation campaign reward",
+          String(id)
+        );
+
+        return { status: "paid", coins: coins };
+      });
+
+      res.json({ success: true, ...result });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err.message || "Review failed."
+      });
+    }
+  })
+);
+
+/* ============================================================
    ADMIN — DEPOSIT NETWORKS
    ============================================================ */
 
