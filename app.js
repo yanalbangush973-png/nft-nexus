@@ -1466,11 +1466,53 @@
   /* ==========================================================
      WITHDRAWALS
      ========================================================== */
+  window.nxWithdrawPreview = function (value, feePercent) {
+    const box = document.getElementById("withdrawPreview");
+    if (!box) return;
 
+    const amount = Number(value || 0);
+    const pct = Number(feePercent || 0);
+
+    if (!amount || amount <= 0) {
+      box.innerHTML =
+        '<div class="nx-muted nx-small">Enter an amount to see the fee breakdown</div>';
+      return;
+    }
+
+    const fee = Math.round(amount * pct) / 100;
+    const net = Math.round((amount - fee) * 100) / 100;
+
+    box.innerHTML = `
+      <div class="nx-label">Amount</div>
+      <div class="nx-bold">${amount.toFixed(2)} USDT</div>
+
+      <div class="nx-label" style="margin-top:10px">Fee (${pct}%)</div>
+      <div class="nx-bold">- ${fee.toFixed(2)} USDT</div>
+
+      <div class="nx-label" style="margin-top:10px">You Receive</div>
+      <div class="nx-stat-value nx-gold">${net.toFixed(2)} USDT</div>
+    `;
+  };
   async function renderWithdraw() {
-    const result = await apiGet("/wallet");
+    const [result, limitsResult] = await Promise.all([
+      apiGet("/wallet"),
+      apiGet("/withdraw/limits").catch(() => ({ success: false }))
+    ]);
+
     const wallet = result.wallet || {};
-    const minimum = Number(state.config.minimum_withdrawal || 0);
+    const limits = limitsResult && limitsResult.success ? limitsResult : {};
+
+    const minimum = Number(
+      limits.minWithdrawal ?? state.config.minimum_withdrawal ?? 0
+    );
+    const limit = Number(limits.limit || 0);
+    const feePercent = Number(limits.feePercent || 0);
+    const processingHours = Number(limits.processingHours || 24);
+    const level = Number(limits.level || 1);
+    const levelName = limits.levelName || `LV${level}`;
+
+    const available = Number(wallet.available_balance || 0);
+    const maxAllowed = limit > 0 ? Math.min(available, limit) : available;
 
     return `
       ${pageHeading("Request a Withdrawal", "Submit a withdrawal request for manual processing.")}
@@ -1480,29 +1522,57 @@
           ${pageHeading("Available Balance")}
           <div class="nx-stat-value nx-gold">${money(wallet.available_balance)}</div>
           <div class="nx-muted nx-small">Coins available for withdrawal</div>
+
           <div style="margin-top:20px">
             <div class="nx-label">Locked Balance</div>
             <div class="nx-bold">${money(wallet.locked_balance)} coins</div>
           </div>
+
+          <div style="margin-top:14px">
+            <div class="nx-label">Your Membership</div>
+            <div class="nx-bold">${escapeHTML(levelName)}</div>
+          </div>
+
+          <div style="margin-top:14px">
+            <div class="nx-label">Single Withdrawal Limit</div>
+            <div class="nx-bold">${money(limit)} USDT</div>
+          </div>
+
           <div style="margin-top:14px">
             <div class="nx-label">Minimum Withdrawal</div>
-            <div class="nx-bold">${money(minimum)} coins</div>
+            <div class="nx-bold">${money(minimum)} USDT</div>
+          </div>
+
+          <div style="margin-top:14px">
+            <div class="nx-label">Withdrawal Fee</div>
+            <div class="nx-bold">${feePercent}%</div>
+          </div>
+
+          <div style="margin-top:14px">
+            <div class="nx-label">Processing Time</div>
+            <div class="nx-bold">${processingHours} hours</div>
           </div>
         </div>
 
         <div class="nx-card">
           <h3>Withdrawal Request</h3>
           <form data-form="withdraw">
-            ${field("Amount (Coins)", "amount", "number", "Enter withdrawal amount", true,
-              `min="${minimum}" max="${Number(wallet.available_balance || 0)}" step="0.01"`)}
+            ${field("Amount (USDT)", "amount", "number", "Enter withdrawal amount", true,
+              `min="${minimum}" max="${maxAllowed}" step="0.01" oninput="nxWithdrawPreview(this.value, ${feePercent})"`)}
             ${field("Your Wallet Address", "wallet_address", "text",
               "Enter your receiving wallet address")}
+
+            <div id="withdrawPreview" class="nx-card"
+                 style="background:rgba(255,255,255,0.03);margin-bottom:16px">
+              <div class="nx-muted nx-small">Enter an amount to see the fee breakdown</div>
+            </div>
+
             <button type="submit" class="nx-btn nx-btn-primary" style="width:100%">
               Submit Withdrawal Request
             </button>
           </form>
           ${formNotice(
-            "The requested amount is reserved from your available balance. An administrator reviews the request and processes the external payment manually. Only one withdrawal request is allowed within 24 hours."
+            `The requested amount is reserved from your available balance. A ${feePercent}% fee is deducted and the net amount is paid out. Processing time is approximately ${processingHours} hours. Only one pending withdrawal is allowed at a time.`
           )}
         </div>
       </div>
@@ -1523,9 +1593,11 @@
     const result = await apiGet("/withdrawals");
     const withdrawals = result.withdrawals || [];
 
-    const rows = withdrawals.map(item => tableRow([
+        const rows = withdrawals.map(item => tableRow([
       escapeHTML(item.id),
       money(item.amount_coins ?? item.amount ?? 0),
+      money(item.fee_amount ?? 0),
+      money(item.net_amount ?? 0),
       escapeHTML(item.wallet_address || item.address || "—"),
       badge(item.status),
       shortDate(item.created_at),
@@ -1537,7 +1609,8 @@
         `<button class="nx-btn nx-btn-primary" data-page="withdraw">＋ New Withdrawal</button>`)}
       <div class="nx-card">
         ${tableHTML(
-          ["ID", "Amount", "Wallet Address", "Status", "Date", "Payment TX"],
+             ["ID", "Amount", "Fee", "Net", "Wallet Address", "Status", "Date", "Payment TX"],
+
           rows,
           "No withdrawal requests found."
         )}
