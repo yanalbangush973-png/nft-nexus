@@ -1424,6 +1424,33 @@
       </div>
     `;
   }
+  async function renderDeposits() {
+    const result = await apiGet("/deposits");
+    const deposits = result.deposits || [];
+
+    const rows = deposits.map(item => tableRow([
+      escapeHTML(item.id),
+      escapeHTML(item.network || "—"),
+      money(item.amount_usdt ?? item.amount ?? 0),
+      money(item.received_amount ?? 0),
+      money(item.coin_amount ?? 0),
+      escapeHTML(item.txid || item.transaction_hash || "—"),
+      badge(item.status),
+      shortDate(item.created_at)
+    ]));
+
+    return `
+      ${pageHeading("Deposit History", "Your deposit requests and their review status.",
+        `<button class="nx-btn nx-btn-primary" data-page="deposit">＋ New Deposit</button>`)}
+      <div class="nx-card">
+        ${tableHTML(
+          ["ID", "Network", "USDT", "Received", "Coins", "Transaction Hash", "Status", "Date"],
+          rows,
+          "You have not submitted any deposit requests yet."
+        )}
+      </div>
+    `;
+  }
 
 
   /* ==========================================================
