@@ -2034,6 +2034,82 @@ app.post(
   })
 );
 /* ============================================================
+   ADMIN — DAILY CLAIMS
+   ============================================================ */
+
+async function nxSetSetting(client, key, value) {
+  const upd = await client.query(
+    `UPDATE nx_settings SET setting_value = $2 WHERE setting_key = $1`,
+    [key, String(value)]
+  );
+
+  if (upd.rowCount === 0) {
+    await client.query(
+      `INSERT INTO nx_settings (setting_key, setting_value) VALUES ($1, $2)`,
+      [key, String(value)]
+    );
+  }
+}
+
+app.get(
+  "/api/admin/daily-claims",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const enabled = await nxSettingBool(pool, "daily_claims_enabled", false);
+    const coins = await nxSettingNumber(pool, "daily_claim_coins", 0);
+
+    const stats = await pool.query(
+      `SELECT COUNT(*)::int AS total,
+              COALESCE(SUM(amount), 0) AS total_paid
+         FROM nx_daily_claims`
+    );
+
+    const recent = await pool.query(
+      `SELECT c.id, c.user_id, c.claim_date, c.amount, c.created_at,
+              u.email
+         FROM nx_daily_claims c
+         LEFT JOIN nx_users u ON u.id = c.user_id
+        ORDER BY c.created_at DESC
+        LIMIT 50`
+    );
+
+    res.json({
+      success: true,
+      enabled: enabled,
+      coins: coins,
+      stats: {
+        total: Number(stats.rows[0] && stats.rows[0].total || 0),
+        totalPaid: Number(stats.rows[0] && stats.rows[0].total_paid || 0)
+      },
+      recent: recent.rows
+    });
+  })
+);
+
+app.patch(
+  "/api/admin/daily-claims",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const enabled = req.body.enabled;
+    const coins = Number(req.body.coins);
+
+    if (!Number.isFinite(coins) || coins < 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid daily claim amount."
+      });
+    }
+
+    await nxSetSetting(pool, "daily_claims_enabled", enabled ? "true" : "false");
+    await nxSetSetting(pool, "daily_claim_coins", String(coins));
+
+    res.json({ success: true, enabled: !!enabled, coins: coins });
+  })
+);
+
+/* ============================================================
    DAILY CLAIMS
    ============================================================ */
 
