@@ -88,6 +88,16 @@
       document.body.appendChild(element);
       return element;
     })();
+/* ---------- QR library loader ---------- */
+(function loadQrLib() {
+  if (typeof window === "undefined") return;
+  if (window.QRCode) return;
+
+  const s = document.createElement("script");
+  s.src = "https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs/qrcode.min.js";
+  s.async = true;
+  document.head.appendChild(s);
+})();
 
   const state = {
     token: localStorage.getItem(STORAGE_TOKEN) || "",
