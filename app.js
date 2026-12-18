@@ -143,7 +143,11 @@
       adminBanners: "Banners & Promotions",
       adminNetworks: "Deposit Networks",
      adminCampaigns: "Referral Campaign",
-    adminDailyClaims: "Daily Claims",
+       adminDailyClaims: "Daily Claims",
+    adminBlindBoxes: "Blind Boxes",
+    adminPromotions: "Promotions",
+    rewards: "Rewards",
+
     adminReferrals: "Referral Approvals",
     adminMembership: "Membership Levels"
   };
@@ -336,7 +340,9 @@
 
   const apiGet = path => api(path);
   const apiPost = (path, body) => api(path, { method: "POST", body });
-  const apiPatch = (path, body) => api(path, { method: "PATCH", body });
+    const apiPatch = (path, body) => api(path, { method: "PATCH", body });
+  const apiDelete = (path, body) => api(path, { method: "DELETE", body });
+
 
   /* ==========================================================
      CONFIG
@@ -889,7 +895,10 @@
                            ${navButton("adminTreasury", "Treasury", "◈")}
                            ${navButton("adminNetworks", "Deposit Networks", "◉")}
                       ${navButton("adminCampaigns", "Referral Campaign", "◆")}
-              ${navButton("adminDailyClaims", "Daily Claims", "◐")}
+                           ${navButton("adminDailyClaims", "Daily Claims", "◐")}
+              ${navButton("adminBlindBoxes", "Blind Boxes", "◇")}
+              ${navButton("adminPromotions", "Promotions", "▤")}
+
 
                    ${navButton("adminReferrals", "Referral Approvals", "♧")}
               ${navButton("adminMembership", "Membership Levels", "★")}
@@ -2226,6 +2235,413 @@
       </div>
     `;
   }
+  /* ---------- USER REWARDS ---------- */
+
+  window.nxClaimDaily = async function () {
+    const msgEl = document.getElementById("nx-daily-claim-msg");
+    if (msgEl) msgEl.textContent = "Claiming...";
+
+    try {
+      const res = await apiPost("/daily-claim", {});
+      if (!res || !res.success) {
+        if (msgEl) msgEl.textContent = (res && res.message) || "Claim failed.";
+        return;
+      }
+      if (msgEl) {
+        msgEl.innerHTML = '<span style="color:#4ade80;font-weight:800">✅ ' +
+          money(res.coins) + " coins claimed</span>";
+      }
+      setTimeout(function () { location.reload(); }, 900);
+    } catch (err) {
+      if (msgEl) msgEl.textContent = err.message || "Claim failed.";
+    }
+  };
+
+  window.nxOpenBlindBox = async function (boxId) {
+    const msgEl = document.getElementById("nx-box-msg-" + boxId);
+    if (msgEl) msgEl.textContent = "Opening...";
+
+    try {
+      const res = await apiPost("/blind-boxes/" + boxId + "/open", {});
+      if (!res || !res.success) {
+        if (msgEl) msgEl.textContent = (res && res.message) || "Open failed.";
+        return;
+      }
+      if (msgEl) {
+        msgEl.innerHTML = '<span style="color:#4ade80;font-weight:800">🎁 ' +
+          escapeHTML(res.prizeLabel) + " — " + money(res.rewardCoins) + " coins</span>";
+      }
+      setTimeout(function () { location.reload(); }, 1500);
+    } catch (err) {
+      if (msgEl) msgEl.textContent = err.message || "Open failed.";
+    }
+  };
+
+  async function renderRewards() {
+    const claimRes = await apiGet("/daily-claim/status").catch(() => ({}));
+    const boxRes = await apiGet("/blind-boxes").catch(() => ({}));
+
+    const boxes = boxRes.boxes || [];
+    const history = boxRes.history || [];
+
+    const claimCard = `
+      <div class="nx-card">
+        ${pageHeading("💰 Daily Earning", "Claim your daily reward.")}
+        ${!claimRes.enabled
+          ? `<p class="nx-muted nx-small">Daily claims are currently disabled.</p>`
+          : !claimRes.eligible
+            ? `<p class="nx-muted nx-small">You need at least one approved deposit to claim daily rewards.</p>`
+            : claimRes.claimedToday
+              ? `<p class="nx-muted nx-small">✅ Already claimed today (${money(claimRes.lastClaimAmount)} coins). Come back tomorrow.</p>`
+              : `<div class="nx-stat-value nx-gold" style="font-size:32px">
+                   ${money(claimRes.coins)} <span class="nx-small nx-muted">coins</span>
+                 </div>
+                 <button class="nx-btn nx-btn-primary" style="width:100%;margin-top:16px"
+                   onclick="nxClaimDaily()">Claim Now</button>
+                 <div id="nx-daily-claim-msg" class="nx-muted nx-small" style="margin-top:10px"></div>`}
+      </div>
+    `;
+
+    const boxCards = boxes.map(b => `
+      <div class="nx-card">
+        <h3>${escapeHTML(b.name)}</h3>
+        <p class="nx-muted nx-small">${escapeHTML(b.description || "")}</p>
+        <div class="nx-stat-value nx-gold" style="font-size:22px;margin-top:12px">
+          ${money(b.price_coins)} <span class="nx-small nx-muted">coins</span>
+        </div>
+        <button class="nx-btn nx-btn-primary" style="width:100%;margin-top:14px"
+          onclick="nxOpenBlindBox(${b.id})">Open Box</button>
+        <div id="nx-box-msg-${b.id}" class="nx-muted nx-small" style="margin-top:10px"></div>
+      </div>
+    `).join("");
+
+    const historyRows = history.map(h =>
+      tableRow([
+        escapeHTML(h.box_name || "—"),
+        money(h.reward_coins),
+        shortDate(h.created_at)
+      ])
+    );
+
+    return `
+      ${pageHeading("Rewards", "Daily earnings and blind boxes.")}
+
+      <div class="nx-grid-2">
+        ${claimCard}
+        <div class="nx-card">
+          ${pageHeading("🎁 Blind Boxes")}
+          ${!boxRes.enabled
+            ? `<p class="nx-muted nx-small">Blind boxes are currently disabled.</p>`
+            : boxes.length
+              ? `<p class="nx-muted nx-small">Choose a box below.</p>`
+              : `<p class="nx-muted nx-small">No boxes available yet.</p>`}
+        </div>
+      </div>
+
+      ${boxRes.enabled && boxes.length
+        ? `<div class="nx-grid" style="margin-top:18px">${boxCards}</div>`
+        : ""}
+
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("Recent Opens")}
+        ${historyRows.length
+          ? tableHTML(["Box", "Reward", "Date"], historyRows, "")
+          : emptyState("No boxes opened yet", "Open a blind box to see your rewards.")}
+      </div>
+    `;
+  }
+
+  /* ---------- ADMIN BLIND BOXES ---------- */
+
+  window.nxAdminToggleBlindBoxes = async function () {
+    const el = document.getElementById("nx-box-enabled");
+    const msgEl = document.getElementById("nx-box-settings-msg");
+    const enabled = !!(el && el.checked);
+    if (msgEl) msgEl.textContent = "Saving...";
+
+    try {
+      const res = await apiPatch("/admin/blind-boxes/settings", { enabled: enabled });
+      if (!res || !res.success) {
+        if (msgEl) msgEl.textContent = "Save failed.";
+        return;
+      }
+      if (msgEl) msgEl.innerHTML = '<span style="color:#4ade80;font-weight:800">✅ Saved</span>';
+    } catch (err) {
+      if (msgEl) msgEl.textContent = err.message || "Save failed.";
+    }
+  };
+
+  window.nxAdminCreateBox = async function () {
+    const nameEl = document.getElementById("nx-box-name");
+    const descEl = document.getElementById("nx-box-desc");
+    const priceEl = document.getElementById("nx-box-price");
+    const msgEl = document.getElementById("nx-box-create-msg");
+
+    const name = ((nameEl && nameEl.value) || "").trim();
+    const price = Number(priceEl && priceEl.value);
+
+    if (!name) { if (msgEl) msgEl.textContent = "Name required."; return; }
+    if (!Number.isFinite(price) || price < 0) { if (msgEl) msgEl.textContent = "Invalid price."; return; }
+    if (msgEl) msgEl.textContent = "Creating...";
+
+    try {
+      const res = await apiPost("/admin/blind-boxes", {
+        name: name,
+        description: ((descEl && descEl.value) || "").trim(),
+        price_coins: price
+      });
+      if (!res || !res.success) {
+        if (msgEl) msgEl.textContent = (res && res.message) || "Create failed.";
+        return;
+      }
+      setTimeout(function () { location.reload(); }, 700);
+    } catch (err) {
+      if (msgEl) msgEl.textContent = err.message || "Create failed.";
+    }
+  };
+
+  window.nxAdminAddPrize = async function (boxId) {
+    const labelEl = document.getElementById("nx-prize-label-" + boxId);
+    const weightEl = document.getElementById("nx-prize-weight-" + boxId);
+    const rewardEl = document.getElementById("nx-prize-reward-" + boxId);
+    const msgEl = document.getElementById("nx-prize-msg-" + boxId);
+
+    const label = ((labelEl && labelEl.value) || "").trim();
+    const weight = Number(weightEl && weightEl.value);
+    const reward = Number(rewardEl && rewardEl.value);
+
+    if (!label) { if (msgEl) msgEl.textContent = "Label required."; return; }
+    if (!Number.isFinite(weight) || weight <= 0) { if (msgEl) msgEl.textContent = "Weight must be > 0."; return; }
+    if (!Number.isFinite(reward) || reward < 0) { if (msgEl) msgEl.textContent = "Invalid reward."; return; }
+    if (msgEl) msgEl.textContent = "Adding...";
+
+    try {
+      const res = await apiPost("/admin/blind-boxes/" + boxId + "/prizes", {
+        label: label, weight: weight, reward_coins: reward
+      });
+      if (!res || !res.success) {
+        if (msgEl) msgEl.textContent = (res && res.message) || "Failed.";
+        return;
+      }
+      setTimeout(function () { location.reload(); }, 700);
+    } catch (err) {
+      if (msgEl) msgEl.textContent = err.message || "Failed.";
+    }
+  };
+
+  window.nxAdminDeleteBox = async function (id) {
+    if (!confirm("Delete this box and all its prizes?")) return;
+    try {
+      await apiDelete("/admin/blind-boxes/" + id);
+      location.reload();
+    } catch (err) { alert(err.message || "Delete failed."); }
+  };
+
+  window.nxAdminDeletePrize = async function (id) {
+    if (!confirm("Delete this prize?")) return;
+    try {
+      await apiDelete("/admin/blind-box-prizes/" + id);
+      location.reload();
+    } catch (err) { alert(err.message || "Delete failed."); }
+  };
+
+  async function renderAdminBlindBoxes() {
+    if (!requireAdmin()) return "";
+
+    const result = await apiGet("/admin/blind-boxes");
+    const boxes = result.boxes || [];
+    const prizes = result.prizes || [];
+
+    const boxCards = boxes.map(b => {
+      const boxPrizes = prizes.filter(p => Number(p.box_id) === Number(b.id));
+
+      const prizeRows = boxPrizes.map(p =>
+        tableRow([
+          escapeHTML(p.label),
+          number(p.weight, 0),
+          money(p.reward_coins),
+          `<button class="nx-btn nx-btn-secondary" style="padding:6px 10px;font-size:12px"
+             onclick="nxAdminDeletePrize(${p.id})">Delete</button>`
+        ])
+      );
+
+      return `
+        <div class="nx-card" style="margin-bottom:16px">
+          <h3>${escapeHTML(b.name)} ${b.active ? "" : "(disabled)"}</h3>
+          <div class="nx-muted nx-small">Price: ${money(b.price_coins)} coins</div>
+
+          <div style="margin-top:14px">
+            ${prizeRows.length
+              ? tableHTML(["Prize", "Weight", "Reward", ""], prizeRows, "")
+              : `<p class="nx-muted nx-small">No prizes yet.</p>`}
+          </div>
+
+          <div class="nx-field" style="margin-top:14px">
+            <label class="nx-label">Add Prize</label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <input class="nx-input" id="nx-prize-label-${b.id}" placeholder="Label" style="flex:2;min-width:120px" />
+              <input class="nx-input" id="nx-prize-weight-${b.id}" type="number" placeholder="Weight" value="1" style="flex:1;min-width:80px" />
+              <input class="nx-input" id="nx-prize-reward-${b.id}" type="number" placeholder="Coins" value="0" style="flex:1;min-width:80px" />
+            </div>
+            <button class="nx-btn nx-btn-primary" style="margin-top:10px"
+              onclick="nxAdminAddPrize(${b.id})">Add Prize</button>
+            <div id="nx-prize-msg-${b.id}" class="nx-muted nx-small" style="margin-top:8px"></div>
+          </div>
+
+          <button class="nx-btn nx-btn-secondary" style="margin-top:14px"
+            onclick="nxAdminDeleteBox(${b.id})">Delete Box</button>
+        </div>
+      `;
+    }).join("");
+
+    return `
+      ${pageHeading("Blind Boxes", "Create boxes, set prizes and enable the feature.")}
+
+      <div class="nx-card">
+        ${pageHeading("Settings")}
+        <label class="nx-label" style="display:flex;align-items:center;gap:8px">
+          <input type="checkbox" id="nx-box-enabled" ${result.enabled ? "checked" : ""} />
+          Enable blind boxes
+        </label>
+        <button class="nx-btn nx-btn-primary" style="margin-top:12px"
+          onclick="nxAdminToggleBlindBoxes()">Save Settings</button>
+        <div id="nx-box-settings-msg" class="nx-muted nx-small" style="margin-top:10px"></div>
+      </div>
+
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("Create Box")}
+        <div class="nx-field">
+          <label class="nx-label">Name</label>
+          <input class="nx-input" id="nx-box-name" placeholder="Starter Box" />
+        </div>
+        <div class="nx-field">
+          <label class="nx-label">Description</label>
+          <input class="nx-input" id="nx-box-desc" placeholder="Optional" />
+        </div>
+        <div class="nx-field">
+          <label class="nx-label">Price (coins)</label>
+          <input class="nx-input" id="nx-box-price" type="number" min="0" step="0.01" value="10" />
+        </div>
+        <button class="nx-btn nx-btn-primary" onclick="nxAdminCreateBox()">Create Box</button>
+        <div id="nx-box-create-msg" class="nx-muted nx-small" style="margin-top:10px"></div>
+      </div>
+
+      <div style="margin-top:18px">
+        ${boxes.length ? boxCards : emptyState("No boxes yet", "Create your first box above.")}
+      </div>
+    `;
+  }
+
+  /* ---------- ADMIN PROMOTIONS ---------- */
+
+  window.nxAdminCreatePromotion = async function () {
+    const kindEl = document.getElementById("nx-promo-kind");
+    const titleEl = document.getElementById("nx-promo-title");
+    const bodyEl = document.getElementById("nx-promo-body");
+    const imageEl = document.getElementById("nx-promo-image");
+    const linkEl = document.getElementById("nx-promo-link");
+    const sortEl = document.getElementById("nx-promo-sort");
+    const msgEl = document.getElementById("nx-promo-msg");
+
+    const title = ((titleEl && titleEl.value) || "").trim();
+    if (!title) { if (msgEl) msgEl.textContent = "Title required."; return; }
+    if (msgEl) msgEl.textContent = "Creating...";
+
+    try {
+      const res = await apiPost("/admin/promotions", {
+        kind: ((kindEl && kindEl.value) || "general").trim(),
+        title: title,
+        body: ((bodyEl && bodyEl.value) || "").trim(),
+        image_url: ((imageEl && imageEl.value) || "").trim(),
+        link_url: ((linkEl && linkEl.value) || "").trim(),
+        sort_order: Number((sortEl && sortEl.value) || 0)
+      });
+      if (!res || !res.success) {
+        if (msgEl) msgEl.textContent = (res && res.message) || "Create failed.";
+        return;
+      }
+      setTimeout(function () { location.reload(); }, 700);
+    } catch (err) {
+      if (msgEl) msgEl.textContent = err.message || "Create failed.";
+    }
+  };
+
+  window.nxAdminDeletePromotion = async function (id) {
+    if (!confirm("Delete this promotion?")) return;
+    try {
+      await apiDelete("/admin/promotions/" + id);
+      location.reload();
+    } catch (err) { alert(err.message || "Delete failed."); }
+  };
+
+  async function renderAdminPromotions() {
+    if (!requireAdmin()) return "";
+
+    const result = await apiGet("/admin/promotions");
+    const promotions = result.promotions || [];
+
+    const rows = promotions.map(p =>
+      tableRow([
+        escapeHTML(p.kind),
+        escapeHTML(p.title),
+        badge(p.active ? "active" : "inactive"),
+        number(p.sort_order, 0),
+        shortDate(p.created_at),
+        `<button class="nx-btn nx-btn-secondary" style="padding:6px 10px;font-size:12px"
+           onclick="nxAdminDeletePromotion(${p.id})">Delete</button>`
+      ])
+    );
+
+    return `
+      ${pageHeading("Promotions", "Marketing banners shown to users.")}
+
+      <div class="nx-card">
+        ${pageHeading("Create Promotion")}
+        <div class="nx-field">
+          <label class="nx-label">Type</label>
+          <select class="nx-input" id="nx-promo-kind">
+            <option value="daily_earning">Daily Earning</option>
+            <option value="deposit_bonus">Deposit Bonus</option>
+            <option value="referral_cash">Referral Cash</option>
+            <option value="upgrade_gift">Upgrade Gift</option>
+            <option value="blind_box">Blind Box</option>
+            <option value="general">General</option>
+          </select>
+        </div>
+        <div class="nx-field">
+          <label class="nx-label">Title</label>
+          <input class="nx-input" id="nx-promo-title" placeholder="Deposit bonus live!" />
+        </div>
+        <div class="nx-field">
+          <label class="nx-label">Body</label>
+          <textarea class="nx-input" id="nx-promo-body" rows="3" placeholder="Details..."></textarea>
+        </div>
+        <div class="nx-field">
+          <label class="nx-label">Image URL</label>
+          <input class="nx-input" id="nx-promo-image" placeholder="https://..." />
+        </div>
+        <div class="nx-field">
+          <label class="nx-label">Link URL</label>
+          <input class="nx-input" id="nx-promo-link" placeholder="https://..." />
+        </div>
+        <div class="nx-field">
+          <label class="nx-label">Sort Order</label>
+          <input class="nx-input" id="nx-promo-sort" type="number" value="0" />
+        </div>
+        <button class="nx-btn nx-btn-primary" onclick="nxAdminCreatePromotion()">
+          Create Promotion
+        </button>
+        <div id="nx-promo-msg" class="nx-muted nx-small" style="margin-top:10px"></div>
+      </div>
+
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("All Promotions")}
+        ${rows.length
+          ? tableHTML(["Type", "Title", "Status", "Order", "Created", ""], rows, "")
+          : emptyState("No promotions yet", "Create your first promotion above.")}
+      </div>
+    `;
+  }
 
   async function renderAdminCampaigns() {
     if (!requireAdmin()) return "";
@@ -3041,8 +3457,18 @@
            case "adminCampaigns":
         return renderAdminCampaigns();
 
-      case "adminDailyClaims":
+           case "adminDailyClaims":
         return renderAdminDailyClaims();
+
+      case "adminBlindBoxes":
+        return renderAdminBlindBoxes();
+
+      case "adminPromotions":
+        return renderAdminPromotions();
+
+      case "rewards":
+        return renderRewards();
+
 
 
       case "adminSettings": return renderAdminSettings();
