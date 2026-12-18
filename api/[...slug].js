@@ -2034,6 +2034,442 @@ app.post(
   })
 );
 /* ============================================================
+   BLIND BOXES
+   ============================================================ */
+
+app.get(
+  "/api/blind-boxes",
+  authenticateToken,
+  asyncHandler(async (req, res) => {
+    const enabled = await nxSettingBool(pool, "blind_box_enabled", false);
+
+    const boxes = await pool.query(
+      `SELECT id, name, description, price_coins, image_url
+         FROM nx_blind_boxes
+        WHERE active = TRUE
+        ORDER BY sort_order ASC, id ASC`
+    );
+
+    const opens = await pool.query(
+      `SELECT o.id, o.box_id, o.reward_coins, o.created_at,
+              b.name AS box_name
+         FROM nx_blind_box_opens o
+         LEFT JOIN nx_blind_boxes b ON b.id = o.box_id
+        WHERE o.user_id = $1
+        ORDER BY o.created_at DESC
+        LIMIT 20`,
+      [req.user.id]
+    );
+
+    res.json({
+      success: true,
+      enabled: enabled,
+      boxes: boxes.rows,
+      history: opens.rows
+    });
+  })
+);
+
+app.post(
+  "/api/blind-boxes/:id/open",
+  authenticateToken,
+  asyncHandler(async (req, res) => {
+    const boxId = Number(req.params.id);
+
+    if (!Number.isSafeInteger(boxId) || boxId <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid box ID."
+      });
+    }
+
+    try {
+      const result = await withTransaction(async client => {
+        const enabled = await nxSettingBool(client, "blind_box_enabled", false);
+        if (!enabled) throw new Error("Blind boxes are currently disabled.");
+
+        const box = await client.query(
+          `SELECT * FROM nx_blind_boxes
+            WHERE id = $1 AND active = TRUE
+            LIMIT 1`,
+          [boxId]
+        );
+        if (!box.rows.length) throw new Error("Box not found or disabled.");
+
+        const b = box.rows[0];
+        const price = Number(b.price_coins || 0);
+
+        const prizes = await client.query(
+          `SELECT * FROM nx_blind_box_prizes
+            WHERE box_id = $1 AND active = TRUE AND weight > 0`,
+          [boxId]
+        );
+        if (!prizes.rows.length) {
+          throw new Error("This box has no prizes configured.");
+        }
+
+        const wallet = await getWallet(client, req.user.id);
+        if (Number(wallet.balance) < price) {
+          throw new Error("Insufficient balance to open this box.");
+        }
+
+        const totalWeight = prizes.rows.reduce(
+          (s, p) => s + Number(p.weight || 0), 0
+        );
+
+        let roll = Math.random() * totalWeight;
+        let picked = prizes.rows[prizes.rows.length - 1];
+
+        for (const p of prizes.rows) {
+          roll -= Number(p.weight || 0);
+          if (roll <= 0) { picked = p; break; }
+        }
+
+        const reward = Number(picked.reward_coins || 0);
+
+        await client.query(
+          `UPDATE nx_wallets
+              SET balance = balance - $2, updated_at = NOW()
+            WHERE user_id = $1`,
+          [req.user.id, price]
+        );
+
+        if (reward > 0) {
+          await client.query(
+            `UPDATE nx_wallets
+                SET balance = balance + $2, updated_at = NOW()
+              WHERE user_id = $1`,
+            [req.user.id, reward]
+          );
+        }
+
+        const ins = await client.query(
+          `INSERT INTO nx_blind_box_opens
+             (user_id, box_id, prize_id, price_paid, reward_coins)
+           VALUES ($1, $2, $3, $4, $5)
+           RETURNING id`,
+          [req.user.id, boxId, picked.id, price, reward]
+        );
+
+        await addLedger(
+          client, req.user.id, "blind_box_open", price, "out",
+          String(ins.rows[0].id), "Opened " + b.name
+        );
+
+        if (reward > 0) {
+          await addLedger(
+            client, req.user.id, "blind_box_reward", reward, "in",
+            String(ins.rows[0].id), "Blind box reward: " + picked.label
+          );
+        }
+
+        await addTransaction(
+          client, req.user.id, "blind_box", reward, "approved",
+          "Opened " + b.name + " — " + picked.label,
+          String(ins.rows[0].id)
+        );
+
+        return {
+          openId: ins.rows[0].id,
+          boxName: b.name,
+          prizeLabel: picked.label,
+          rewardCoins: reward,
+          pricePaid: price
+        };
+      });
+
+      res.json({ success: true, ...result });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        message: err.message || "Open failed."
+      });
+    }
+  })
+);
+
+/* ---------------- admin ---------------- */
+
+app.get(
+  "/api/admin/blind-boxes",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const enabled = await nxSettingBool(pool, "blind_box_enabled", false);
+
+    const boxes = await pool.query(
+      `SELECT * FROM nx_blind_boxes ORDER BY sort_order ASC, id ASC`
+    );
+
+    const prizes = await pool.query(
+      `SELECT * FROM nx_blind_box_prizes ORDER BY box_id, id`
+    );
+
+    res.json({
+      success: true,
+      enabled: enabled,
+      boxes: boxes.rows,
+      prizes: prizes.rows
+    });
+  })
+);
+
+app.patch(
+  "/api/admin/blind-boxes/settings",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const enabled = !!req.body.enabled;
+    await nxSetSetting(pool, "blind_box_enabled", enabled ? "true" : "false");
+    res.json({ success: true, enabled: enabled });
+  })
+);
+
+app.post(
+  "/api/admin/blind-boxes",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const name = cleanText(req.body.name, 120);
+    const description = cleanText(req.body.description, 500);
+    const price = Number(req.body.price_coins);
+    const imageUrl = cleanText(req.body.image_url, 500);
+
+    if (!name) {
+      return res.status(400).json({ success: false, message: "Name required." });
+    }
+
+    if (!Number.isFinite(price) || price < 0) {
+      return res.status(400).json({ success: false, message: "Invalid price." });
+    }
+
+    const ins = await pool.query(
+      `INSERT INTO nx_blind_boxes (name, description, price_coins, image_url)
+       VALUES ($1, $2, $3, $4)
+       RETURNING *`,
+      [name, description, price, imageUrl]
+    );
+
+    res.status(201).json({ success: true, box: ins.rows[0] });
+  })
+);
+
+app.patch(
+  "/api/admin/blind-boxes/:id",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid ID." });
+    }
+
+    const active = req.body.active;
+
+    const upd = await pool.query(
+      `UPDATE nx_blind_boxes
+          SET active = COALESCE($2, active)
+        WHERE id = $1
+        RETURNING *`,
+      [id, typeof active === "boolean" ? active : null]
+    );
+
+    if (!upd.rows.length) {
+      return res.status(404).json({ success: false, message: "Box not found." });
+    }
+
+    res.json({ success: true, box: upd.rows[0] });
+  })
+);
+
+app.delete(
+  "/api/admin/blind-boxes/:id",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid ID." });
+    }
+
+    await pool.query(`DELETE FROM nx_blind_boxes WHERE id = $1`, [id]);
+    res.json({ success: true });
+  })
+);
+
+app.post(
+  "/api/admin/blind-boxes/:id/prizes",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const boxId = Number(req.params.id);
+    const label = cleanText(req.body.label, 120);
+    const weight = Number(req.body.weight);
+    const reward = Number(req.body.reward_coins);
+
+    if (!Number.isSafeInteger(boxId) || boxId <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid box." });
+    }
+
+    if (!label) {
+      return res.status(400).json({ success: false, message: "Label required." });
+    }
+
+    if (!Number.isFinite(weight) || weight <= 0) {
+      return res.status(400).json({ success: false, message: "Weight must be > 0." });
+    }
+
+    if (!Number.isFinite(reward) || reward < 0) {
+      return res.status(400).json({ success: false, message: "Invalid reward." });
+    }
+
+    const ins = await pool.query(
+      `INSERT INTO nx_blind_box_prizes (box_id, label, weight, reward_coins)
+       VALUES ($1, $2, $3, $4)
+       RETURNING *`,
+      [boxId, label, weight, reward]
+    );
+
+    res.status(201).json({ success: true, prize: ins.rows[0] });
+  })
+);
+
+app.delete(
+  "/api/admin/blind-box-prizes/:id",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid ID." });
+    }
+
+    await pool.query(`DELETE FROM nx_blind_box_prizes WHERE id = $1`, [id]);
+    res.json({ success: true });
+  })
+);
+
+/* ============================================================
+   PROMOTIONS
+   ============================================================ */
+
+app.get(
+  "/api/promotions",
+  authenticateToken,
+  asyncHandler(async (req, res) => {
+    const result = await pool.query(
+      `SELECT id, kind, title, body, image_url, link_url, sort_order
+         FROM nx_promotions
+        WHERE active = TRUE
+          AND (starts_at IS NULL OR starts_at <= NOW())
+          AND (ends_at IS NULL OR ends_at >= NOW())
+        ORDER BY sort_order ASC, id DESC`
+    );
+
+    res.json({ success: true, promotions: result.rows });
+  })
+);
+
+app.get(
+  "/api/admin/promotions",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const result = await pool.query(
+      `SELECT * FROM nx_promotions ORDER BY sort_order ASC, id DESC`
+    );
+
+    res.json({ success: true, promotions: result.rows });
+  })
+);
+
+app.post(
+  "/api/admin/promotions",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const kind = cleanText(req.body.kind, 40) || "general";
+    const title = cleanText(req.body.title, 160);
+    const body = cleanText(req.body.body, 1000);
+    const imageUrl = cleanText(req.body.image_url, 500);
+    const linkUrl = cleanText(req.body.link_url, 500);
+    const sortOrder = Number(req.body.sort_order || 0);
+
+    if (!title) {
+      return res.status(400).json({ success: false, message: "Title required." });
+    }
+
+    const ins = await pool.query(
+      `INSERT INTO nx_promotions
+         (kind, title, body, image_url, link_url, sort_order)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING *`,
+      [
+        kind,
+        title,
+        body,
+        imageUrl,
+        linkUrl,
+        Number.isFinite(sortOrder) ? sortOrder : 0
+      ]
+    );
+
+    res.status(201).json({ success: true, promotion: ins.rows[0] });
+  })
+);
+
+app.patch(
+  "/api/admin/promotions/:id",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid ID." });
+    }
+
+    const active = req.body.active;
+
+    const upd = await pool.query(
+      `UPDATE nx_promotions
+          SET active = COALESCE($2, active)
+        WHERE id = $1
+        RETURNING *`,
+      [id, typeof active === "boolean" ? active : null]
+    );
+
+    if (!upd.rows.length) {
+      return res.status(404).json({
+        success: false,
+        message: "Promotion not found."
+      });
+    }
+
+    res.json({ success: true, promotion: upd.rows[0] });
+  })
+);
+
+app.delete(
+  "/api/admin/promotions/:id",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid ID." });
+    }
+
+    await pool.query(`DELETE FROM nx_promotions WHERE id = $1`, [id]);
+    res.json({ success: true });
+  })
+);
+
+/* ============================================================
    ADMIN — DAILY CLAIMS
    ============================================================ */
 
