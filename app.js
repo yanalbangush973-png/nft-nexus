@@ -738,37 +738,28 @@
   /* ==========================================================
      SHARED COMPONENTS
      ========================================================== */
-  function brandHTML() {
+   function brandHTML() {
     return `
       <div class="nx-brand">
         <svg width="39" height="39" viewBox="0 0 120 120" aria-hidden="true">
           <defs>
-            <radialGradient id="nxCoin" cx="35%" cy="28%" r="80%">
+            <radialGradient id="c1" cx="35%" cy="28%" r="80%">
               <stop offset="0%" stop-color="#FFE9A8"/>
               <stop offset="45%" stop-color="#F0C25C"/>
               <stop offset="100%" stop-color="#B87E22"/>
             </radialGradient>
-            <path id="nxArcTop" d="M 24,60 A 36,36 0 0 1 96,60"/>
-            <path id="nxArcBottom" d="M 24,60 A 36,36 0 0 0 96,60"/>
+            <path id="a1" d="M 24,60 A 36,36 0 0 1 96,60"/>
           </defs>
-
-          <circle cx="60" cy="60" r="56" fill="url(#nxCoin)"/>
-          <circle cx="60" cy="60" r="56" fill="none" stroke="#8F5E12" stroke-width="1.5"/>
-          <circle cx="60" cy="60" r="51.5" fill="none" stroke="#0A0E14" stroke-width="1" opacity="0.28"/>
-          <circle cx="60" cy="60" r="49" fill="none" stroke="#22D3EE" stroke-width="1.3" opacity="0.85"/>
-
-          <text font-family="Inter, Sora, system-ui, sans-serif" font-size="11"
-                font-weight="800" letter-spacing="2" fill="#0A0E14">
-            <textPath href="#nxArcTop" startOffset="50%" text-anchor="middle">NFT NEXUS</textPath>
+          <circle cx="60" cy="60" r="56" fill="url(#c1)"/>
+          <circle cx="60" cy="60" r="56" fill="none" stroke="#8F5E12" stroke-width="2"/>
+          <circle cx="60" cy="60" r="50" fill="none" stroke="#0A0E14" stroke-width="1" opacity="0.25"/>
+          <text font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="800"
+                letter-spacing="2" fill="#0A0E14">
+            <textPath href="#a1" startOffset="50%" text-anchor="middle">NFT NEXUS</textPath>
           </text>
-
-          <text font-family="Inter, Sora, system-ui, sans-serif" font-size="8"
-                font-weight="700" letter-spacing="1.5" fill="#0A0E14" opacity="0.7">
-            <textPath href="#nxArcBottom" startOffset="50%" text-anchor="middle">EST. 2026</textPath>
-          </text>
-
-          <text x="60" y="74" text-anchor="middle"
-                font-family="Inter, Sora, system-ui, sans-serif"
+          <polygon points="18,55 23,60 18,65 13,60" fill="#0A0E14" opacity="0.7"/>
+          <polygon points="102,55 107,60 102,65 97,60" fill="#0A0E14" opacity="0.7"/>
+          <text x="60" y="74.5" text-anchor="middle" font-family="Inter,system-ui,sans-serif"
                 font-size="40" font-weight="900" fill="#0A0E14">N</text>
         </svg>
         <div>NFT <span>NEXUS</span></div>
