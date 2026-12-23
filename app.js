@@ -738,29 +738,29 @@
   /* ==========================================================
      SHARED COMPONENTS
      ========================================================== */
-   function brandHTML() {
+  function brandHTML() {
     return `
       <div class="nx-brand">
         <svg width="39" height="39" viewBox="0 0 120 120" aria-hidden="true">
           <defs>
-            <radialGradient id="c1" cx="35%" cy="28%" r="80%">
+            <radialGradient id="c3" cx="35%" cy="28%" r="80%">
               <stop offset="0%" stop-color="#FFE9A8"/>
               <stop offset="45%" stop-color="#F0C25C"/>
               <stop offset="100%" stop-color="#B87E22"/>
             </radialGradient>
-            <path id="a1" d="M 24,60 A 36,36 0 0 1 96,60"/>
+            <path id="a3" d="M 24,60 A 36,36 0 0 1 96,60"/>
           </defs>
-          <circle cx="60" cy="60" r="56" fill="url(#c1)"/>
-          <circle cx="60" cy="60" r="56" fill="none" stroke="#8F5E12" stroke-width="2"/>
-          <circle cx="60" cy="60" r="50" fill="none" stroke="#0A0E14" stroke-width="1" opacity="0.25"/>
-          <text font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="800"
-                letter-spacing="2" fill="#0A0E14">
-            <textPath href="#a1" startOffset="50%" text-anchor="middle">NFT NEXUS</textPath>
+          <circle cx="60" cy="60" r="56" fill="url(#c3)"/>
+          <circle cx="60" cy="60" r="56" fill="none" stroke="#8F5E12" stroke-width="1.5"/>
+          <circle cx="60" cy="60" r="53" fill="none" stroke="#0A0E14" stroke-width="3.5"
+                  stroke-dasharray="2 3.5" opacity="0.35"/>
+          <circle cx="60" cy="60" r="48" fill="none" stroke="#0A0E14" stroke-width="1" opacity="0.25"/>
+          <text font-family="Inter,system-ui,sans-serif" font-size="10.5" font-weight="800"
+                letter-spacing="1.8" fill="#0A0E14">
+            <textPath href="#a3" startOffset="50%" text-anchor="middle">NFT NEXUS</textPath>
           </text>
-          <polygon points="18,55 23,60 18,65 13,60" fill="#0A0E14" opacity="0.7"/>
-          <polygon points="102,55 107,60 102,65 97,60" fill="#0A0E14" opacity="0.7"/>
-          <text x="60" y="74.5" text-anchor="middle" font-family="Inter,system-ui,sans-serif"
-                font-size="40" font-weight="900" fill="#0A0E14">N</text>
+          <text x="60" y="74" text-anchor="middle" font-family="Inter,system-ui,sans-serif"
+                font-size="38" font-weight="900" fill="#0A0E14">N</text>
         </svg>
         <div>NFT <span>NEXUS</span></div>
       </div>
