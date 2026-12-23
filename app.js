@@ -743,18 +743,30 @@
       <div class="nx-brand">
         <svg width="39" height="39" viewBox="0 0 120 120" aria-hidden="true">
           <defs>
-            <linearGradient id="nxGold" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#FFDA78"/>
-              <stop offset="100%" stop-color="#BD8524"/>
-            </linearGradient>
+            <radialGradient id="nxCoin" cx="35%" cy="28%" r="80%">
+              <stop offset="0%" stop-color="#FFE9A8"/>
+              <stop offset="45%" stop-color="#F0C25C"/>
+              <stop offset="100%" stop-color="#B87E22"/>
+            </radialGradient>
+            <path id="nxArcTop" d="M 24,60 A 36,36 0 0 1 96,60"/>
           </defs>
-          <polygon points="60,4 108.5,32 108.5,88 60,116 11.5,88 11.5,32"
-            fill="none" stroke="url(#nxGold)" stroke-width="6" stroke-linejoin="round"/>
-          <polyline points="38,84 38,36 82,84 82,36"
-            fill="none" stroke="#FFDA78" stroke-width="7"
-            stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="38" cy="36" r="6" fill="#22D3EE"/>
-          <circle cx="82" cy="36" r="6" fill="#22D3EE"/>
+
+          <circle cx="60" cy="60" r="56" fill="url(#nxCoin)"/>
+          <circle cx="60" cy="60" r="56" fill="none" stroke="#8F5E12" stroke-width="1.5"/>
+          <circle cx="60" cy="60" r="51" fill="none" stroke="#0A0E14" stroke-width="1" opacity="0.25"/>
+          <circle cx="60" cy="60" r="48.5" fill="none" stroke="#22D3EE" stroke-width="1.2" opacity="0.85"/>
+
+          <text font-family="Inter, Sora, system-ui, sans-serif" font-size="11"
+                font-weight="800" letter-spacing="2" fill="#0A0E14">
+            <textPath href="#nxArcTop" startOffset="50%" text-anchor="middle">NFT NEXUS</textPath>
+          </text>
+
+          <polygon points="18,55 23,60 18,65 13,60" fill="#0A0E14" opacity="0.75"/>
+          <polygon points="102,55 107,60 102,65 97,60" fill="#0A0E14" opacity="0.75"/>
+
+          <text x="60" y="74.5" text-anchor="middle"
+                font-family="Inter, Sora, system-ui, sans-serif"
+                font-size="40" font-weight="900" fill="#0A0E14">N</text>
         </svg>
         <div>NFT <span>NEXUS</span></div>
       </div>
