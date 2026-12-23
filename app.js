@@ -738,15 +738,44 @@
   /* ==========================================================
      SHARED COMPONENTS
      ========================================================== */
-
   function brandHTML() {
     return `
       <div class="nx-brand">
-        <div class="nx-brand-mark">N</div>
+        <svg width="39" height="39" viewBox="0 0 120 120" aria-hidden="true">
+          <defs>
+            <linearGradient id="nxGold" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#FFDA78"/>
+              <stop offset="100%" stop-color="#BD8524"/>
+            </linearGradient>
+          </defs>
+          <polygon points="60,4 108.5,32 108.5,88 60,116 11.5,88 11.5,32"
+            fill="none" stroke="url(#nxGold)" stroke-width="6" stroke-linejoin="round"/>
+          <polyline points="38,84 38,36 82,84 82,36"
+            fill="none" stroke="#FFDA78" stroke-width="7"
+            stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="38" cy="36" r="6" fill="#22D3EE"/>
+          <circle cx="82" cy="36" r="6" fill="#22D3EE"/>
+        </svg>
         <div>NFT <span>NEXUS</span></div>
       </div>
     `;
   }
+
+  function badge(status) {
+    return `<span class="nx-badge nx-badge-${statusClass(status)}">
+      ${escapeHTML(formatStatus(status))}
+    </span>`;
+  }
+
+  function emptyState(message, symbol = "◇") {
+    return `
+      <div class="nx-empty">
+        <div class="nx-empty-icon">${symbol}</div>
+        ${escapeHTML(message)}
+      </div>
+    `;
+  }
+
 
   function badge(status) {
     return `<span class="nx-badge nx-badge-${statusClass(status)}">
