@@ -738,10 +738,10 @@
   /* ==========================================================
      SHARED COMPONENTS
      ========================================================== */
-   function brandHTML() {
+  function brandHTML() {
     return `
       <div class="nx-brand">
-        <svg width="72" height="72" viewBox="0 0 120 120" aria-hidden="true">
+        <svg width="64" height="64" viewBox="0 0 120 120" aria-hidden="true">
           <defs>
             <linearGradient id="ng" x1="0.1" y1="0" x2="0.9" y2="1">
               <stop offset="0%" stop-color="#FFF6D0"/>
@@ -779,7 +779,7 @@
             <textPath href="#botArc" startOffset="50%" text-anchor="middle">2027</textPath>
           </text>
 
-          <g transform="rotate(12 60 60)">
+          <g transform="rotate(18 60 60)">
             <path d="M 45,77 L 45,43 L 54,43 L 67,67 L 67,43 L 75,43 L 75,77 L 66,77 L 53,53 L 53,77 Z"
                   fill="url(#nGold)"/>
           </g>
