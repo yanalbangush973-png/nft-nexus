@@ -738,29 +738,29 @@
   /* ==========================================================
      SHARED COMPONENTS
      ========================================================== */
-  function brandHTML() {
+    function brandHTML() {
     return `
       <div class="nx-brand">
-        <svg width="39" height="39" viewBox="0 0 120 120" aria-hidden="true">
+        <svg width="48" height="48" viewBox="0 0 120 120" aria-hidden="true">
           <defs>
-            <radialGradient id="c3" cx="35%" cy="28%" r="80%">
+            <linearGradient id="ng" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stop-color="#FFE9A8"/>
-              <stop offset="45%" stop-color="#F0C25C"/>
+              <stop offset="50%" stop-color="#E7B84B"/>
               <stop offset="100%" stop-color="#B87E22"/>
-            </radialGradient>
-            <path id="a3" d="M 24,60 A 36,36 0 0 1 96,60"/>
+            </linearGradient>
+            <path id="arc" d="M 15,60 A 45,45 0 0 1 105,60"/>
           </defs>
-          <circle cx="60" cy="60" r="56" fill="url(#c3)"/>
-          <circle cx="60" cy="60" r="56" fill="none" stroke="#8F5E12" stroke-width="1.5"/>
-          <circle cx="60" cy="60" r="53" fill="none" stroke="#0A0E14" stroke-width="3.5"
-                  stroke-dasharray="2 3.5" opacity="0.35"/>
-          <circle cx="60" cy="60" r="48" fill="none" stroke="#0A0E14" stroke-width="1" opacity="0.25"/>
-          <text font-family="Inter,system-ui,sans-serif" font-size="10.5" font-weight="800"
-                letter-spacing="1.8" fill="#0A0E14">
-            <textPath href="#a3" startOffset="50%" text-anchor="middle">NFT NEXUS</textPath>
+
+          <circle cx="60" cy="60" r="57" fill="url(#ng)"/>
+          <circle cx="60" cy="60" r="42" fill="#0A0E14"/>
+
+          <text font-family="Inter,Sora,system-ui,sans-serif" font-size="12" font-weight="800"
+                letter-spacing="3" fill="#0A0E14">
+            <textPath href="#arc" startOffset="50%" text-anchor="middle">NFT NEXUS</textPath>
           </text>
-          <text x="60" y="74" text-anchor="middle" font-family="Inter,system-ui,sans-serif"
-                font-size="38" font-weight="900" fill="#0A0E14">N</text>
+
+          <path d="M 35,87 L 35,33 L 47,33 L 74,72 L 74,33 L 85,33 L 85,87 L 73,87 L 46,48 L 46,87 Z"
+                fill="url(#ng)"/>
         </svg>
         <div>NFT <span>NEXUS</span></div>
       </div>
