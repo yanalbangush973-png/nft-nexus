@@ -741,27 +741,29 @@
    function brandHTML() {
     return `
       <div class="nx-brand">
-        <svg width="48" height="48" viewBox="0 0 120 120" aria-hidden="true">
+        <svg width="64" height="64" viewBox="0 0 120 120" aria-hidden="true">
           <defs>
             <linearGradient id="ng" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stop-color="#FFE9A8"/>
               <stop offset="50%" stop-color="#E7B84B"/>
               <stop offset="100%" stop-color="#B87E22"/>
             </linearGradient>
-            <path id="arc" d="M 15,60 A 45,45 0 0 1 105,60"/>
+            <path id="ring" d="M 19,60 A 41,41 0 1 1 101,60 A 41,41 0 1 1 19,60"/>
           </defs>
 
-          <circle cx="60" cy="60" r="57" fill="#0A0E14"/>
-          <circle cx="60" cy="60" r="57" fill="none" stroke="url(#ng)" stroke-width="2"/>
-          <circle cx="60" cy="60" r="42" fill="url(#ng)"/>
+          <circle cx="60" cy="60" r="58" fill="url(#ng)"/>
+          <circle cx="60" cy="60" r="38" fill="#0A0E14"/>
 
-          <text font-family="Inter,Sora,system-ui,sans-serif" font-size="12" font-weight="800"
-                letter-spacing="3" fill="url(#ng)">
-            <textPath href="#arc" startOffset="50%" text-anchor="middle">NFT NEXUS</textPath>
+          <text font-family="Inter,Sora,system-ui,sans-serif" font-size="18" font-weight="800"
+                fill="#0A0E14">
+            <textPath href="#ring" startOffset="25%" text-anchor="middle"
+                      textLength="248" lengthAdjust="spacing">NFT NEXUS 2027</textPath>
           </text>
 
-          <path d="M 35,87 L 35,33 L 47,33 L 74,72 L 74,33 L 85,33 L 85,87 L 73,87 L 46,48 L 46,87 Z"
-                fill="#0A0E14"/>
+          <g transform="rotate(12 60 60)">
+            <path d="M 45,77 L 45,43 L 54,43 L 67,67 L 67,43 L 75,43 L 75,77 L 66,77 L 53,53 L 53,77 Z"
+                  fill="url(#ng)"/>
+          </g>
         </svg>
         <div>NFT <span>NEXUS</span></div>
       </div>
