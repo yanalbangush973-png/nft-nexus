@@ -738,7 +738,7 @@
   /* ==========================================================
      SHARED COMPONENTS
      ========================================================== */
-    function brandHTML() {
+   function brandHTML() {
     return `
       <div class="nx-brand">
         <svg width="48" height="48" viewBox="0 0 120 120" aria-hidden="true">
@@ -751,21 +751,23 @@
             <path id="arc" d="M 15,60 A 45,45 0 0 1 105,60"/>
           </defs>
 
-          <circle cx="60" cy="60" r="57" fill="url(#ng)"/>
-          <circle cx="60" cy="60" r="42" fill="#0A0E14"/>
+          <circle cx="60" cy="60" r="57" fill="#0A0E14"/>
+          <circle cx="60" cy="60" r="57" fill="none" stroke="url(#ng)" stroke-width="2"/>
+          <circle cx="60" cy="60" r="42" fill="url(#ng)"/>
 
           <text font-family="Inter,Sora,system-ui,sans-serif" font-size="12" font-weight="800"
-                letter-spacing="3" fill="#0A0E14">
+                letter-spacing="3" fill="url(#ng)">
             <textPath href="#arc" startOffset="50%" text-anchor="middle">NFT NEXUS</textPath>
           </text>
 
           <path d="M 35,87 L 35,33 L 47,33 L 74,72 L 74,33 L 85,33 L 85,87 L 73,87 L 46,48 L 46,87 Z"
-                fill="url(#ng)"/>
+                fill="#0A0E14"/>
         </svg>
         <div>NFT <span>NEXUS</span></div>
       </div>
     `;
   }
+
 
   function badge(status) {
     return `<span class="nx-badge nx-badge-${statusClass(status)}">
