@@ -743,47 +743,47 @@
       <div class="nx-brand">
         <svg width="64" height="64" viewBox="0 0 120 120" aria-hidden="true">
           <defs>
-            <linearGradient id="g1" x1="0.1" y1="0" x2="0.9" y2="1">
-              <stop offset="0%" stop-color="#FFF6D0"/>
-              <stop offset="25%" stop-color="#F9D46A"/>
-              <stop offset="55%" stop-color="#E0A62E"/>
-              <stop offset="80%" stop-color="#B87E22"/>
-              <stop offset="100%" stop-color="#7A4E08"/>
+            <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#FFE9A8"/>
+              <stop offset="30%" stop-color="#E7B84B"/>
+              <stop offset="65%" stop-color="#4FC9E0"/>
+              <stop offset="100%" stop-color="#22D3EE"/>
             </linearGradient>
-            <linearGradient id="n1" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#FFF0B8"/>
-              <stop offset="50%" stop-color="#F5C542"/>
-              <stop offset="100%" stop-color="#C68A1A"/>
+            <linearGradient id="n2" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#FFFFFF"/>
+              <stop offset="50%" stop-color="#FFE9A8"/>
+              <stop offset="100%" stop-color="#22D3EE"/>
             </linearGradient>
-            <radialGradient id="c1" cx="50%" cy="32%" r="78%">
-              <stop offset="0%" stop-color="#1B2740"/>
-              <stop offset="55%" stop-color="#0D1420"/>
-              <stop offset="100%" stop-color="#05080D"/>
+            <radialGradient id="c2" cx="50%" cy="32%" r="78%">
+              <stop offset="0%" stop-color="#16233A"/>
+              <stop offset="60%" stop-color="#0A1018"/>
+              <stop offset="100%" stop-color="#04070B"/>
             </radialGradient>
-            <path id="t1" d="M 19,60 A 41,41 0 0 1 101,60"/>
-            <path id="b1" d="M 8.8,60 A 51.2,51.2 0 0 0 111.2,60"/>
+            <path id="t2" d="M 19,60 A 41,41 0 0 1 101,60"/>
+            <path id="b2" d="M 8.8,60 A 51.2,51.2 0 0 0 111.2,60"/>
           </defs>
-          <circle cx="60" cy="60" r="58" fill="url(#g1)"/>
-          <circle cx="60" cy="60" r="58" fill="none" stroke="#7A4E08" stroke-width="1.5"/>
-          <circle cx="60" cy="60" r="38" fill="url(#c1)"/>
-          <circle cx="60" cy="60" r="38" fill="none" stroke="#22D3EE" stroke-width="1.6"/>
+          <circle cx="60" cy="60" r="58" fill="url(#g2)"/>
+          <circle cx="60" cy="60" r="58" fill="none" stroke="#0A0E14" stroke-width="1.5" opacity="0.4"/>
+          <circle cx="60" cy="60" r="38" fill="url(#c2)"/>
+          <circle cx="60" cy="60" r="38" fill="none" stroke="#FFFFFF" stroke-width="1.2" opacity="0.5"/>
           <text font-family="Inter,Sora,system-ui,sans-serif" font-size="14" font-weight="800"
                 letter-spacing="3" fill="#0A0E14">
-            <textPath href="#t1" startOffset="50%" text-anchor="middle">NFT NEXUS</textPath>
+            <textPath href="#t2" startOffset="50%" text-anchor="middle">NFT NEXUS</textPath>
           </text>
           <text font-family="Inter,Sora,system-ui,sans-serif" font-size="14" font-weight="800"
                 letter-spacing="18" fill="#0A0E14">
-            <textPath href="#b1" startOffset="50%" text-anchor="middle">2027</textPath>
+            <textPath href="#b2" startOffset="50%" text-anchor="middle">2027</textPath>
           </text>
           <g transform="rotate(18 60 60)">
             <path d="M 45,77 L 45,43 L 54,43 L 67,67 L 67,43 L 75,43 L 75,77 L 66,77 L 53,53 L 53,77 Z"
-                  fill="url(#n1)"/>
+                  fill="url(#n2)"/>
           </g>
         </svg>
         <div>NFT <span>NEXUS</span></div>
       </div>
     `;
   }
+
 
   function badge(status) {
     return `<span class="nx-badge nx-badge-${statusClass(status)}">
