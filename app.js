@@ -743,34 +743,31 @@
       <div class="nx-brand">
         <svg width="64" height="64" viewBox="0 0 120 120" aria-hidden="true">
           <defs>
-            <linearGradient id="g5" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#FFF0B8"/>
-              <stop offset="45%" stop-color="#F5C542"/>
-              <stop offset="100%" stop-color="#B87E22"/>
+            <linearGradient id="g6" x1="0.1" y1="0" x2="0.9" y2="1">
+              <stop offset="0%" stop-color="#FFF6D0"/>
+              <stop offset="25%" stop-color="#F9D46A"/>
+              <stop offset="55%" stop-color="#E0A62E"/>
+              <stop offset="80%" stop-color="#B87E22"/>
+              <stop offset="100%" stop-color="#7A4E08"/>
             </linearGradient>
-            <radialGradient id="c5" cx="50%" cy="30%" r="80%">
-              <stop offset="0%" stop-color="#141E33"/>
-              <stop offset="60%" stop-color="#0A1018"/>
-              <stop offset="100%" stop-color="#04070B"/>
-            </radialGradient>
-            <path id="t5" d="M 19,60 A 41,41 0 0 1 101,60"/>
-            <path id="b5" d="M 8.8,60 A 51.2,51.2 0 0 0 111.2,60"/>
+            <path id="t6" d="M 9.5,60 A 50.5,50.5 0 0 1 110.5,60"/>
+            <path id="b6" d="M 2.6,60 A 57.4,57.4 0 0 0 117.4,60"/>
           </defs>
-          <circle cx="60" cy="60" r="58" fill="url(#c5)"/>
-          <circle cx="60" cy="60" r="58" fill="none" stroke="url(#g5)" stroke-width="2.5"/>
-          <circle cx="60" cy="60" r="42" fill="none" stroke="url(#g5)" stroke-width="1" opacity="0.55"/>
-          <circle cx="60" cy="60" r="38" fill="none" stroke="#22D3EE" stroke-width="1.2" opacity="0.75"/>
-          <text font-family="Inter,Sora,system-ui,sans-serif" font-size="14" font-weight="800"
-                letter-spacing="3" fill="url(#g5)">
-            <textPath href="#t5" startOffset="50%" text-anchor="middle">NFT NEXUS</textPath>
+          <circle cx="60" cy="60" r="58" fill="url(#g6)"/>
+          <circle cx="60" cy="60" r="48" fill="#0A0E14"/>
+          <circle cx="60" cy="60" r="44" fill="url(#g6)"/>
+          <circle cx="60" cy="60" r="44" fill="none" stroke="#7A4E08" stroke-width="1.2"/>
+          <text font-family="Inter,Sora,system-ui,sans-serif" font-size="9.5" font-weight="800"
+                letter-spacing="2" fill="#0A0E14">
+            <textPath href="#t6" startOffset="50%" text-anchor="middle">NFT NEXUS</textPath>
           </text>
-          <text font-family="Inter,Sora,system-ui,sans-serif" font-size="14" font-weight="800"
-                letter-spacing="18" fill="url(#g5)">
-            <textPath href="#b5" startOffset="50%" text-anchor="middle">2027</textPath>
+          <text font-family="Inter,Sora,system-ui,sans-serif" font-size="9.5" font-weight="800"
+                letter-spacing="11" fill="#0A0E14">
+            <textPath href="#b6" startOffset="50%" text-anchor="middle">2027</textPath>
           </text>
           <g transform="rotate(18 60 60)">
             <path d="M 45,77 L 45,43 L 54,43 L 67,67 L 67,43 L 75,43 L 75,77 L 66,77 L 53,53 L 53,77 Z"
-                  fill="url(#g5)"/>
+                  fill="#0A0E14"/>
           </g>
         </svg>
         <div>NFT <span>NEXUS</span></div>
