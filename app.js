@@ -1899,6 +1899,18 @@
 
     const membership = result.membership || {};
     const piggy = result.piggy_bank || {};
+         const progressData = await apiGet("/membership").catch(() => ({}));
+    const nextLevel = (progressData && progressData.next) || null;
+    const prog = (progressData && progressData.progress) || {};
+
+    const refsPct = nextLevel && Number(nextLevel.required_direct) > 0
+      ? Math.min(100, (Number(prog.direct_referrals || 0) / Number(nextLevel.required_direct)) * 100)
+      : 100;
+
+    const volPct = nextLevel && Number(nextLevel.required_volume) > 0
+      ? Math.min(100, (Number(prog.team_volume || 0) / Number(nextLevel.required_volume)) * 100)
+      : 100;
+
     const members = tree.tree || [];
 
       const rows = members.map(item =>
@@ -1982,6 +1994,36 @@
           </div>
           <div class="nx-muted nx-small" style="margin-bottom:16px">
             Level ${number(membership.level, 0)} of 6
+                      ${nextLevel ? `
+            <div style="margin-top:16px">
+              <div class="nx-label">Next Level: ${escapeHTML(nextLevel.name || "")}</div>
+
+              <div class="nx-small" style="margin-top:10px">
+                Direct referrals
+                <strong>${number(prog.direct_referrals, 0)}</strong>
+                / ${number(nextLevel.required_direct, 0)}
+              </div>
+              <div style="height:6px;border-radius:4px;background:rgba(255,255,255,.08);margin-top:6px">
+                <div style="height:6px;border-radius:4px;width:${refsPct}%;
+                  background:linear-gradient(90deg,#FFDA78,#BD8524)"></div>
+              </div>
+
+              <div class="nx-small" style="margin-top:12px">
+                Team volume
+                <strong>${money(prog.team_volume)}</strong>
+                / ${money(nextLevel.required_volume)}
+              </div>
+              <div style="height:6px;border-radius:4px;background:rgba(255,255,255,.08);margin-top:6px">
+                <div style="height:6px;border-radius:4px;width:${volPct}%;
+                  background:linear-gradient(90deg,#22D3EE,#0E7490)"></div>
+              </div>
+            </div>
+          ` : `
+            <div class="nx-muted nx-small" style="margin-top:16px">
+              Maximum level reached.
+            </div>
+          `}
+
           </div>
           <div class="nx-field">
             <div class="nx-label">Commission Rates</div>
