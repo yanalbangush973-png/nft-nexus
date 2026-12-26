@@ -1560,102 +1560,73 @@
       <div class="nx-stat-value nx-gold">${net.toFixed(2)} USDT</div>
     `;
   };
-  async function renderWithdraw() {
-    const [result, limitsResult] = await Promise.all([
-      apiGet("/wallet"),
-      apiGet("/withdraw/limits").catch(() => ({ success: false }))
-    ]);
+   async function renderWithdraw() {
+    const wallet = await apiGet("/wallet").catch(() => ({}));
+    const list = await apiGet("/withdrawals").catch(() => ({}));
+    const withdrawals = list.withdrawals || [];
+    const balance = Number(wallet.balance || 0);
 
-    const wallet = result.wallet || {};
-    const limits = limitsResult && limitsResult.success ? limitsResult : {};
-
-    const minimum = Number(
-      limits.minWithdrawal ?? state.config.minimum_withdrawal ?? 0
-    );
-    const limit = Number(limits.limit || 0);
-    const feePercent = Number(limits.feePercent || 0);
-    const processingHours = Number(limits.processingHours || 24);
-    const level = Number(limits.level || 1);
-    const levelName = limits.levelName || `LV${level}`;
-
-    const available = Number(wallet.available_balance || 0);
-    const maxAllowed = limit > 0 ? Math.min(available, limit) : available;
+    const rows = withdrawals.map(w => tableRow([
+      `#${w.id}`,
+      money(w.amount),
+      escapeHTML(w.method || ""),
+      badge(w.status),
+      new Date(w.created_at).toLocaleDateString()
+    ]));
 
     return `
-      ${pageHeading("Request a Withdrawal", "Submit a withdrawal request for manual processing.")}
+      ${pageHeading("Withdraw", "Request a payout to your account.")}
 
-      <div class="nx-grid-2">
-        <div class="nx-card">
-          ${pageHeading("Available Balance")}
-          <div class="nx-stat-value nx-gold">${money(wallet.available_balance)}</div>
-          <div class="nx-muted nx-small">Coins available for withdrawal</div>
+      <div class="nx-card">
+        <div class="nx-label">Available Balance</div>
+        <div class="nx-amount">${money(balance)}</div>
 
-          <div style="margin-top:20px">
-            <div class="nx-label">Locked Balance</div>
-            <div class="nx-bold">${money(wallet.locked_balance)} coins</div>
-          </div>
-
-          <div style="margin-top:14px">
-            <div class="nx-label">Your Membership</div>
-            <div class="nx-bold">${escapeHTML(levelName)}</div>
-          </div>
-
-          <div style="margin-top:14px">
-            <div class="nx-label">Single Withdrawal Limit</div>
-            <div class="nx-bold">${money(limit)} USDT</div>
-          </div>
-
-          <div style="margin-top:14px">
-            <div class="nx-label">Minimum Withdrawal</div>
-            <div class="nx-bold">${money(minimum)} USDT</div>
-          </div>
-
-          <div style="margin-top:14px">
-            <div class="nx-label">Withdrawal Fee</div>
-            <div class="nx-bold">${feePercent}%</div>
-          </div>
-
-          <div style="margin-top:14px">
-            <div class="nx-label">Processing Time</div>
-            <div class="nx-bold">${processingHours} hours</div>
-          </div>
+        <div class="nx-field">
+          <label class="nx-label">Amount</label>
+          <input class="nx-input" id="wd-amount" type="number" min="500" step="1" placeholder="500">
         </div>
 
-        <div class="nx-card">
-          <h3>Withdrawal Request</h3>
-          <form data-form="withdraw">
-            ${field("Amount (USDT)", "amount", "number", "Enter withdrawal amount", true,
-              `min="${minimum}" max="${maxAllowed}" step="0.01" oninput="nxWithdrawPreview(this.value, ${feePercent})"`)}
-            ${field("Your Wallet Address", "wallet_address", "text",
-              "Enter your receiving wallet address")}
-
-            <div id="withdrawPreview" class="nx-card"
-                 style="background:rgba(255,255,255,0.03);margin-bottom:16px">
-              <div class="nx-muted nx-small">Enter an amount to see the fee breakdown</div>
-            </div>
-
-            <button type="submit" class="nx-btn nx-btn-primary" style="width:100%">
-              Submit Withdrawal Request
-            </button>
-          </form>
-          ${formNotice(
-            `The requested amount is reserved from your available balance. A ${feePercent}% fee is deducted and the net amount is paid out. Processing time is approximately ${processingHours} hours. Only one pending withdrawal is allowed at a time.`
-          )}
+        <div class="nx-field">
+          <label class="nx-label">Method</label>
+          <select class="nx-input" id="wd-method">
+            <option value="easypaisa">Easypaisa</option>
+            <option value="jazzcash">JazzCash</option>
+            <option value="bank">Bank Transfer</option>
+          </select>
         </div>
+
+        <div class="nx-field">
+          <label class="nx-label">Account Name</label>
+          <input class="nx-input" id="wd-name" placeholder="Full name">
+        </div>
+
+        <div class="nx-field">
+          <label class="nx-label">Account Number</label>
+          <input class="nx-input" id="wd-number" placeholder="03XXXXXXXXX">
+        </div>
+
+        <button class="nx-btn nx-btn-primary" data-action="request-withdrawal">
+          Request Withdrawal
+        </button>
+
+        <p class="nx-muted nx-small" style="margin-top:12px">
+          Minimum 500. Reviewed within 24 hours.
+        </p>
       </div>
 
-      <div class="nx-card" style="margin-top:18px">
-        ${pageHeading("Withdrawal Process")}
-        <p class="nx-muted nx-small" style="line-height:1.8">
-          Pending requests are reviewed by an administrator. Approved requests stay
-          reserved until the administrator records the external payment transaction
-          and marks the request as paid. Rejected requests restore the reserved amount.
-        </p>
-        <button class="nx-btn nx-btn-secondary" data-page="withdrawals">View Withdrawal History</button>
+      <div class="nx-card" style="margin-top:17px">
+        <div class="nx-label" style="margin-bottom:12px">History</div>
+        ${withdrawals.length ? `
+          <div class="nx-table-wrap">
+            <table class="nx-table">
+              <thead><tr><th>ID</th><th>Amount</th><th>Method</th><th>Status</th><th>Date</th></tr></thead>
+              <tbody>${rows.join("")}</tbody>
+            </table>
+          </div>
+        ` : emptyState("No withdrawals yet.")}
       </div>
     `;
   }
-
   async function renderWithdrawals() {
     const result = await apiGet("/withdrawals");
     const withdrawals = result.withdrawals || [];
@@ -2137,6 +2108,58 @@
       </div>
     `;
   }
+     async function renderAdminWithdrawals() {
+    if (!requireAdmin()) return "";
+
+    const status = adminWithdrawStatus;
+    const result = await apiGet(`/admin/withdrawals?status=${status}`);
+    const list = result.withdrawals || [];
+
+    const rows = list.map(w => tableRow([
+      `#${w.id}`,
+      escapeHTML(w.email || ""),
+      money(w.amount),
+      escapeHTML(w.method || ""),
+      `${escapeHTML(w.account_name || "")}<br>
+       <span class="nx-muted nx-small">${escapeHTML(w.account_number || "")}</span>`,
+      badge(w.status),
+      w.status === "pending" ? `
+        <button class="nx-btn nx-btn-primary" style="padding:6px 10px;font-size:12px"
+          data-action="approve-withdrawal" data-id="${w.id}">Approve</button>
+        <button class="nx-btn nx-btn-secondary" style="padding:6px 10px;font-size:12px"
+          data-action="reject-withdrawal" data-id="${w.id}">Reject</button>
+      ` : "—"
+    ]));
+
+    return `
+      ${pageHeading("Withdrawals", "Review and approve payout requests.")}
+
+      <div class="nx-card">
+        <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+          ${["pending", "approved", "rejected", "all"].map(s => `
+            <button class="nx-btn ${s === status ? "nx-btn-primary" : "nx-btn-secondary"}"
+              style="padding:6px 14px;font-size:12px"
+              data-action="filter-withdrawals" data-id="${s}">${s}</button>
+          `).join("")}
+        </div>
+
+        ${list.length ? `
+          <div class="nx-table-wrap">
+            <table class="nx-table">
+              <thead>
+                <tr>
+                  <th>ID</th><th>User</th><th>Amount</th><th>Method</th>
+                  <th>Account</th><th>Status</th><th></th>
+                </tr>
+              </thead>
+              <tbody>${rows.join("")}</tbody>
+            </table>
+          </div>
+        ` : emptyState("No withdrawals.")}
+      </div>
+    `;
+  }
+
    async function renderAdminMembership() {
     if (!requireAdmin()) return "";
 
@@ -4291,6 +4314,33 @@
           `Checked ${result.checked} users, ${result.upgraded} upgraded.`,
           "success"
         );
+        renderApp();
+      } else if (action === "request-withdrawal") {
+        const amount = Number(($("#wd-amount") || {}).value || 0);
+        const method = ($("#wd-method") || {}).value || "easypaisa";
+        const accountName = ($("#wd-name") || {}).value || "";
+        const accountNumber = ($("#wd-number") || {}).value || "";
+
+        await apiPost("/withdrawals", {
+          amount: amount,
+          method: method,
+          account_name: accountName,
+          account_number: accountNumber
+        });
+
+        showToast("Withdrawal requested.", "success");
+        renderApp();
+      } else if (action === "filter-withdrawals") {
+        adminWithdrawStatus = id;
+        renderApp();
+      } else if (action === "approve-withdrawal") {
+        await apiPatch(`/admin/withdrawals/${id}`, { action: "approve" });
+        showToast("Withdrawal approved.", "success");
+        renderApp();
+      } else if (action === "reject-withdrawal") {
+        const note = prompt("Reason for rejection:") || "";
+        await apiPatch(`/admin/withdrawals/${id}`, { action: "reject", note: note });
+        showToast("Withdrawal rejected.", "success");
         renderApp();
 
              } else if (action === "share-referral") {
