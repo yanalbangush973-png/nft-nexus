@@ -2095,43 +2095,67 @@
       </div>
     `;
   }
-  async function renderAdminMembership() {
+   async function renderAdminMembership() {
     if (!requireAdmin()) return "";
 
     const result = await apiGet("/admin/membership-levels");
     const levels = result.levels || [];
 
-    const rows = levels.map(item =>
-      tableRow([
-        escapeHTML(item.name),
-        `${number(item.direct_percent, 2)}%`,
-        `${number(item.indirect_percent, 2)}%`,
-        `${number(item.third_percent, 2)}%`,
-        `${number(item.piggy_accrual_percent, 2)}%`,
-        `${number(item.piggy_release_percent, 0)}%`,
-        number(item.required_direct, 0),
-        money(item.required_volume)
-      ])
-    );
+    const rows = levels.map(item => {
+      const lvl = Number(item.level);
+
+      const input = (field, value, step) =>
+        `<input class="nx-input" id="lvl-${lvl}-${field}" type="number"
+           min="0" step="${step}" value="${Number(value || 0)}"
+           style="padding:6px 8px;font-size:12px;min-width:72px">`;
+
+      return tableRow([
+        `<strong>${escapeHTML(item.name)}</strong>`,
+        input("direct", item.direct_percent, "0.01"),
+        input("indirect", item.indirect_percent, "0.01"),
+        input("third", item.third_percent, "0.01"),
+        input("piggy", item.piggy_accrual_percent, "0.01"),
+        input("release", item.piggy_release_percent, "1"),
+        input("refs", item.required_direct, "1"),
+        input("volume", item.required_volume, "1"),
+        `<button class="nx-btn nx-btn-primary"
+           style="padding:6px 12px;font-size:12px"
+           data-action="save-level" data-id="${lvl}">Save</button>`
+      ]);
+    });
 
     return `
-      ${pageHeading("Membership Levels", "Commission rates for each level.")}
+      ${pageHeading("Membership Levels",
+        "Edit commission rates and upgrade requirements for LV1 to LV6.")}
+
       <div class="nx-card">
         <div class="nx-table-wrap">
           <table class="nx-table">
             <thead>
               <tr>
-                <th>Level</th><th>A</th><th>B</th><th>C</th>
-                <th>Piggy</th><th>Release</th><th>Refs</th><th>Volume</th>
+                <th>Level</th><th>A %</th><th>B %</th><th>C %</th>
+                <th>Piggy %</th><th>Release %</th>
+                <th>Refs</th><th>Volume</th><th></th>
               </tr>
             </thead>
             <tbody>${rows.join("")}</tbody>
           </table>
         </div>
       </div>
+
+      <div class="nx-card" style="margin-top:17px">
+        <p class="nx-muted nx-small" style="line-height:1.8">
+          A + B + C total must stay below the marketplace fee (3%) to remain
+          sustainable. Changes apply to new commissions only.
+        </p>
+        <button class="nx-btn nx-btn-secondary" style="margin-top:12px"
+          data-action="evaluate-all-upgrades">
+          Re-check All Users for Upgrades
+        </button>
+      </div>
     `;
   }
-     window.nxAdminSaveNetwork = async function (code) {
+    window.nxAdminSaveNetwork = async function (code) {
     const addrEl = document.getElementById("nx-net-addr-" + code);
     const enEl = document.getElementById("nx-net-enabled-" + code);
     const confEl = document.getElementById("nx-net-conf-" + code);
@@ -4199,7 +4223,34 @@
 
         showToast(`${amount} coins transferred.`, "success");
         renderApp();
-      
+
+               } else if (action === "save-level") {
+        const lvl = id;
+        const val = field => {
+          const el = $(`#lvl-${lvl}-${field}`);
+          return Number((el && el.value) || 0);
+        };
+
+        await apiPatch(`/admin/membership-levels/${lvl}`, {
+          direct_percent: val("direct"),
+          indirect_percent: val("indirect"),
+          third_percent: val("third"),
+          piggy_accrual_percent: val("piggy"),
+          piggy_release_percent: val("release"),
+          required_direct: val("refs"),
+          required_volume: val("volume")
+        });
+
+        showToast("Level updated.", "success");
+        renderApp();
+      } else if (action === "evaluate-all-upgrades") {
+        const result = await apiPost("/admin/membership/evaluate", {});
+        showToast(
+          `Checked ${result.checked} users, ${result.upgraded} upgraded.`,
+          "success"
+        );
+        renderApp();
+
              } else if (action === "share-referral") {
         const input = $("#nx-referral-link");
         const link = input ? input.value : "";
