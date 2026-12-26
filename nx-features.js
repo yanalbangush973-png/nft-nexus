@@ -329,6 +329,89 @@ module.exports = function registerNexusFeatures(app, deps) {
 
     return release;
   }
+
+     /* ==========================================================
+     MEMBERSHIP AUTO-UPGRADE
+     ========================================================== */
+
+  async function getTeamStats(client, userId) {
+    const direct = await client.query(
+      `SELECT COUNT(*)::int AS total
+       FROM nx_referral_tree
+       WHERE referrer_id = $1`,
+      [userId]
+    );
+
+    const volume = await client.query(
+      `SELECT COALESCE(SUM(o.amount), 0) AS total
+       FROM nx_orders o
+       JOIN nx_referral_tree t ON t.user_id = o.buyer_id
+       WHERE t.referrer_id = $1
+         AND o.status = 'completed'`,
+      [userId]
+    );
+
+    return {
+      direct: Number((direct.rows[0] && direct.rows[0].total) || 0),
+      volume: Number((volume.rows[0] && volume.rows[0].total) || 0)
+    };
+  }
+
+  async function evaluateMembershipUpgrade(client, userId) {
+    await ensureUserRows(client, userId);
+
+    const current = await getMembershipLevel(client, userId);
+    const currentLevel = Number(current.level || 1);
+
+    const stats = await getTeamStats(client, userId);
+
+    const levels = await client.query(
+      `SELECT * FROM nx_membership_levels ORDER BY level ASC`
+    );
+
+    let target = currentLevel;
+
+    for (const row of levels.rows) {
+      const lvl = Number(row.level);
+      if (lvl <= target) continue;
+
+      const needDirect = Number(row.required_direct || 0);
+      const needVolume = Number(row.required_volume || 0);
+
+      if (stats.direct >= needDirect && stats.volume >= needVolume) {
+        target = lvl;
+      }
+    }
+
+    if (target <= currentLevel) {
+      return { upgraded: false, level: currentLevel, stats: stats };
+    }
+
+    await client.query(
+      `UPDATE nx_user_memberships
+       SET level = $2, upgraded_at = NOW(), updated_at = NOW()
+       WHERE user_id = $1`,
+      [userId, target]
+    );
+
+    const upgraded = await getMembershipLevel(client, userId);
+
+    const released = await releasePiggyBank(
+      client,
+      userId,
+      Number(upgraded.piggy_release_percent || 0),
+      `membership_upgrade_LV${target}`
+    );
+
+    return {
+      upgraded: true,
+      from: currentLevel,
+      to: target,
+      released: released,
+      stats: stats
+    };
+  }
+
   /* ==========================================================
      CATEGORY 1 — WITHDRAWAL RULES
      ========================================================== */
@@ -575,6 +658,7 @@ module.exports = function registerNexusFeatures(app, deps) {
         await withTransaction(async client => {
           await ensureUserRows(client, userId);
           await reconcileCommissions(client, 50);
+                     await evaluateMembershipUpgrade(client, userId);
         });
       } catch (error) {
         console.warn("Commission reconcile skipped:", error.message);
@@ -713,6 +797,14 @@ module.exports = function registerNexusFeatures(app, deps) {
     authenticateToken,
     asyncHandler(async (req, res) => {
       await ensureUserRows(pool, req.user.id);
+             try {
+        await withTransaction(async client => {
+          await evaluateMembershipUpgrade(client, req.user.id);
+        });
+      } catch (error) {
+        console.warn("Upgrade check skipped:", error.message);
+      }
+
 
       const current = await getMembershipLevel(pool, req.user.id);
 
@@ -1085,6 +1177,43 @@ module.exports = function registerNexusFeatures(app, deps) {
       }
 
       res.json({ success: true, message: "Commission rejected." });
+    })
+  );
+  app.post(
+    "/api/admin/membership/evaluate",
+    authenticateToken,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const userId = Number(req.body.user_id);
+
+      if (Number.isSafeInteger(userId) && userId > 0) {
+        const result = await withTransaction(async client => {
+          return evaluateMembershipUpgrade(client, userId);
+        });
+
+        return res.json({ success: true, result: result });
+      }
+
+      const users = await pool.query(`SELECT id FROM nx_users ORDER BY id ASC`);
+
+      let upgraded = 0;
+
+      for (const row of users.rows) {
+        try {
+          const result = await withTransaction(async client => {
+            return evaluateMembershipUpgrade(client, row.id);
+          });
+          if (result.upgraded) upgraded += 1;
+        } catch (error) {
+          console.warn(`Upgrade failed for user ${row.id}:`, error.message);
+        }
+      }
+
+      res.json({
+        success: true,
+        checked: users.rows.length,
+        upgraded: upgraded
+      });
     })
   );
 
