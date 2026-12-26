@@ -1216,6 +1216,189 @@ module.exports = function registerNexusFeatures(app, deps) {
       });
     })
   );
+  /* ==========================================================
+     WITHDRAWALS
+     ========================================================== */
+
+  const WITHDRAW_MIN = 500;
+
+  app.post(
+    "/api/withdrawals",
+    authenticateToken,
+    asyncHandler(async (req, res) => {
+      const amount = Number(req.body.amount);
+      const method = String(req.body.method || "easypaisa").slice(0, 30);
+      const accountName = String(req.body.account_name || "").slice(0, 120);
+      const accountNumber = String(req.body.account_number || "").slice(0, 60);
+
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return res.status(400).json({ success: false, message: "Invalid amount." });
+      }
+
+      if (amount < WITHDRAW_MIN) {
+        return res.status(400).json({
+          success: false,
+          message: `Minimum withdrawal is ${WITHDRAW_MIN}.`
+        });
+      }
+
+      if (!accountName || !accountNumber) {
+        return res.status(400).json({
+          success: false,
+          message: "Account name and number are required."
+        });
+      }
+
+      const result = await withTransaction(async client => {
+        const wallet = await client.query(
+          `SELECT balance FROM nx_wallets WHERE user_id = $1 FOR UPDATE`,
+          [req.user.id]
+        );
+
+        const balance = Number((wallet.rows[0] && wallet.rows[0].balance) || 0);
+
+        if (balance < amount) {
+          throw new Error("Insufficient balance.");
+        }
+
+        await client.query(
+          `UPDATE nx_wallets SET balance = balance - $2 WHERE user_id = $1`,
+          [req.user.id, amount]
+        );
+
+        const created = await client.query(
+          `INSERT INTO nx_withdrawals
+             (user_id, amount, method, account_name, account_number, status)
+           VALUES ($1, $2, $3, $4, $5, 'pending')
+           RETURNING *`,
+          [req.user.id, amount, method, accountName, accountNumber]
+        );
+
+        await client.query(
+          `INSERT INTO nx_transactions (user_id, type, amount, status, note)
+           VALUES ($1, 'withdrawal', $2, 'pending', $3)`,
+          [req.user.id, amount, `Withdrawal request #${created.rows[0].id}`]
+        );
+
+        return created.rows[0];
+      });
+
+      res.json({ success: true, withdrawal: result });
+    })
+  );
+
+  app.get(
+    "/api/withdrawals",
+    authenticateToken,
+    asyncHandler(async (req, res) => {
+      const rows = await pool.query(
+        `SELECT * FROM nx_withdrawals
+         WHERE user_id = $1
+         ORDER BY created_at DESC
+         LIMIT 50`,
+        [req.user.id]
+      );
+
+      res.json({ success: true, withdrawals: rows.rows });
+    })
+  );
+
+  app.get(
+    "/api/admin/withdrawals",
+    authenticateToken,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const status = String(req.query.status || "pending");
+
+      const rows = await pool.query(
+        `SELECT w.*, u.email, u.name
+         FROM nx_withdrawals w
+         JOIN nx_users u ON u.id = w.user_id
+         WHERE ($1 = 'all' OR w.status = $1)
+         ORDER BY w.created_at DESC
+         LIMIT 200`,
+        [status]
+      );
+
+      res.json({ success: true, withdrawals: rows.rows });
+    })
+  );
+
+  app.patch(
+    "/api/admin/withdrawals/:id",
+    authenticateToken,
+    requireAdmin,
+    asyncHandler(async (req, res) => {
+      const id = Number(req.params.id);
+      const action = String(req.body.action || "");
+      const note = String(req.body.note || "").slice(0, 300);
+
+      if (!Number.isSafeInteger(id) || id <= 0) {
+        return res.status(400).json({ success: false, message: "Invalid id." });
+      }
+
+      if (action !== "approve" && action !== "reject") {
+        return res.status(400).json({ success: false, message: "Invalid action." });
+      }
+
+      const result = await withTransaction(async client => {
+        const found = await client.query(
+          `SELECT * FROM nx_withdrawals WHERE id = $1 FOR UPDATE`,
+          [id]
+        );
+
+        const row = found.rows[0];
+
+        if (!row) throw new Error("Withdrawal not found.");
+        if (row.status !== "pending") throw new Error("Already processed.");
+
+        const amount = Number(row.amount);
+
+        if (action === "approve") {
+          await client.query(
+            `UPDATE nx_withdrawals
+             SET status = 'approved', admin_note = $2,
+                 reviewed_by = $3, reviewed_at = NOW()
+             WHERE id = $1`,
+            [id, note, req.user.id]
+          );
+
+          await client.query(
+            `UPDATE nx_transactions
+             SET status = 'completed'
+             WHERE user_id = $1 AND type = 'withdrawal'
+               AND note = $2 AND status = 'pending'`,
+            [row.user_id, `Withdrawal request #${id}`]
+          );
+        } else {
+          await client.query(
+            `UPDATE nx_wallets SET balance = balance + $2 WHERE user_id = $1`,
+            [row.user_id, amount]
+          );
+
+          await client.query(
+            `UPDATE nx_withdrawals
+             SET status = 'rejected', admin_note = $2,
+                 reviewed_by = $3, reviewed_at = NOW()
+             WHERE id = $1`,
+            [id, note, req.user.id]
+          );
+
+          await client.query(
+            `UPDATE nx_transactions
+             SET status = 'failed'
+             WHERE user_id = $1 AND type = 'withdrawal'
+               AND note = $2 AND status = 'pending'`,
+            [row.user_id, `Withdrawal request #${id}`]
+          );
+        }
+
+        return { id: id, status: action === "approve" ? "approved" : "rejected" };
+      });
+
+      res.json({ success: true, result: result });
+    })
+  );
 
   /* ==========================================================
      ADMIN — MEMBERSHIP LEVELS
