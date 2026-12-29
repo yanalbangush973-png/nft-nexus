@@ -4155,88 +4155,10 @@ app.patch(
     const id = Number(req.params.id);
     const action = String(req.body.action || "").toLowerCase();
     const adminNote = cleanText(req.body.admin_note || "", 500);
-
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ success: false, message: "Invalid withdrawal id." });
-    }
-    if (!["approve", "reject"].includes(action)) {
-      return res.status(400).json({ success: false, message: "Action must be approve or reject." });
-    }
-
-    const result = await withTransaction(async client => {
-      const found = await client.query(
-        `SELECT * FROM nx_withdrawals WHERE id = $1 FOR UPDATE`,
-        [id]
-      );
-
-      if (!found.rows.length) throw new Error("Withdrawal request not found.");
-
-      const w = found.rows[0];
-
-      if (String(w.status).toLowerCase() !== "pending") {
-        throw new Error(`This withdrawal is already ${w.status}.`);
-      }
-
-      const amount = Number(w.amount);
-
-      if (action === "approve") {
-        await client.query(
-          `UPDATE nx_withdrawals SET status = 'approved' WHERE id = $1`,
-          [id]
-        );
-
-        await addTransaction(
-          client, w.user_id, "withdrawal", amount, "approved",
-          "Withdrawal approved by admin.", String(id)
-        );
-
-        return { status: "approved", amount };
-      }
-
-      await client.query(
-        `UPDATE nx_wallets
-            SET balance = balance + $2, updated_at = NOW()
-          WHERE user_id = $1`,
-        [w.user_id, amount]
-      );
-
-      await client.query(
-        `UPDATE nx_withdrawals SET status = 'rejected' WHERE id = $1`,
-        [id]
-      );
-
-      await addLedger(
-        client, w.user_id, "withdrawal_refund", amount, "in",
-        String(id), "Withdrawal rejected; balance restored"
-      );
-
-      await addTransaction(
-        client, w.user_id, "withdrawal", amount, "rejected",
-        adminNote || "Withdrawal rejected by admin; balance restored.", String(id)
-      );
-
-      return { status: "rejected", amount };
-    });
-
-    res.json({
-      success: true,
-      message: action === "approve"
-        ? "Withdrawal approved. Send payment manually and record the TX hash."
-        : "Withdrawal rejected. Balance restored to the user.",
-      withdrawal: result
-    });
-  })
-);
-/* ---------- Admin: review withdrawal ---------- */
-
-app.patch(
-  "/api/admin/withdrawals/:id/review",
-  authenticateToken,
-  requireAdmin,
-  asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
-    const action = String(req.body.action || "").toLowerCase();
-    const adminNote = cleanText(req.body.admin_note || "", 500);
+    const txHash = cleanText(
+      req.body.transaction_hash || req.body.txid,
+      200
+    );
 
     if (!Number.isSafeInteger(id) || id <= 0) {
       return res.status(400).json({
@@ -4245,10 +4167,10 @@ app.patch(
       });
     }
 
-    if (!["approve", "reject"].includes(action)) {
+    if (!["approve", "reject", "paid"].includes(action)) {
       return res.status(400).json({
         success: false,
-        message: "Action must be approve or reject."
+        message: "Action must be approve, reject or paid."
       });
     }
 
@@ -4267,15 +4189,14 @@ app.patch(
 
         const w = found.rows[0];
         const current = String(w.status).toLowerCase();
-
-        if (current !== "pending") {
-          throw new Error(`This withdrawal is already ${current}.`);
-        }
-
         const amount = Number(w.amount);
 
         /* ---------- APPROVE ---------- */
         if (action === "approve") {
+          if (current !== "pending") {
+            throw new Error(`This withdrawal is already ${current}.`);
+          }
+
           await client.query(
             `UPDATE nx_withdrawals
                 SET status = 'approved'
@@ -4296,11 +4217,59 @@ app.patch(
           return {
             status: "approved",
             amount,
-            message: "Withdrawal approved. Send the payment manually and record the TX hash."
+            message: "Withdrawal approved. Send the payment, then use Mark Paid."
+          };
+        }
+
+        /* ---------- MARK PAID ---------- */
+        if (action === "paid") {
+          if (current !== "approved") {
+            throw new Error(
+              `Only approved withdrawals can be marked paid. This one is ${current}.`
+            );
+          }
+
+          if (!txHash) {
+            throw new Error("A payment transaction hash is required.");
+          }
+
+          if (txHash.length < 32) {
+            throw new Error(
+              "Transaction hash is too short. Paste the complete payment TxID."
+            );
+          }
+
+          await client.query(
+            `UPDATE nx_withdrawals
+                SET status = 'paid',
+                    transaction_hash = $2
+              WHERE id = $1`,
+            [id, txHash]
+          );
+
+          await addTransaction(
+            client,
+            w.user_id,
+            "withdrawal",
+            amount,
+            "paid",
+            `Withdrawal paid. TX: ${txHash}`,
+            String(id)
+          );
+
+          return {
+            status: "paid",
+            amount,
+            transaction_hash: txHash,
+            message: "Withdrawal marked as paid."
           };
         }
 
         /* ---------- REJECT ---------- */
+        if (current !== "pending") {
+          throw new Error(`This withdrawal is already ${current}.`);
+        }
+
         await client.query(
           `UPDATE nx_wallets
               SET balance = balance + $2,
