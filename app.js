@@ -3177,7 +3177,7 @@
     const deposits = result.deposits || [];
 
     const rows = deposits.map(item => {
-      const pending = String(item.status).toLowerCase() === "pending";
+   const pending = ["pending", "submitted", "verifying"].includes(String(item.status).toLowerCase());
 
       return tableRow([
         escapeHTML(item.id),
