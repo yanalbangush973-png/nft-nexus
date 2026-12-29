@@ -2033,6 +2033,120 @@ app.post(
     res.json({ success: true, ...result });
   })
 );
+
+/* ---------- Manual credit (no blockchain verification) ---------- */
+
+async function manualCreditDeposit(client, depositId, userId, adminNote) {
+  const found = await client.query(
+    `SELECT * FROM nx_deposits
+      WHERE id = $1 AND user_id = $2
+      FOR UPDATE`,
+    [depositId, userId]
+  );
+
+  if (!found.rows.length) throw new Error("Deposit not found.");
+
+  const dep = found.rows[0];
+  const st = String(dep.status).toLowerCase();
+
+  if (st === "credited") throw new Error("This deposit is already credited.");
+  if (st === "rejected") throw new Error("This deposit is already rejected.");
+
+  const received = Number(dep.requested_amount || dep.amount);
+
+  if (!Number.isFinite(received) || received <= 0) {
+    throw new Error("Invalid deposit amount.");
+  }
+
+  const rate = Number(await getSetting("token_rate", "1", client));
+
+  if (!Number.isFinite(rate) || rate <= 0) {
+    throw new Error("Invalid coin conversion rate.");
+  }
+
+  const coinAmount = Number((received * rate).toFixed(2));
+
+  await getWallet(client, userId);
+
+  await client.query(
+    `UPDATE nx_wallets
+        SET balance = balance + $2,
+            total_deposit = total_deposit + $2,
+            updated_at = NOW()
+      WHERE user_id = $1`,
+    [userId, coinAmount]
+  );
+
+  await client.query(
+    `UPDATE nx_deposits
+        SET status = 'credited',
+            received_amount = $2,
+            coin_amount = $3,
+            unlocked_coins = $3,
+            locked_coins = 0,
+            verified_at = NOW(),
+            credited_at = NOW(),
+            verification_message = $4
+      WHERE id = $1`,
+    [
+      depositId,
+      received,
+      coinAmount,
+      adminNote || "Manual credit by admin (no blockchain verification)."
+    ]
+  );
+
+  await addLedger(
+    client, userId, "deposit", coinAmount, "in",
+    String(depositId), "Deposit credited manually by admin"
+  );
+
+  await addTransaction(
+    client, userId, "deposit", coinAmount, "approved",
+    "Deposit credited manually by admin", String(depositId)
+  );
+
+  let bonusCoins = 0;
+  let referralBonus = null;
+  let upgrade = null;
+  let campaignReward = null;
+
+  try {
+    bonusCoins = await nxCalculateDepositBonus(client, userId, received);
+
+    if (bonusCoins > 0) {
+      await getWallet(client, userId);
+      await client.query(
+        `UPDATE nx_wallets
+            SET balance = balance + $2, updated_at = NOW()
+          WHERE user_id = $1`,
+        [userId, bonusCoins]
+      );
+      await addLedger(
+        client, userId, "deposit_bonus", bonusCoins, "in",
+        String(depositId), "Deposit bonus"
+      );
+    }
+
+    referralBonus = await nxGrantReferralBonus(client, userId, depositId, received);
+    upgrade = await nxEvaluateMembershipUpgrade(client, userId);
+    campaignReward = await nxCreateCampaignReward(client, userId, depositId, received);
+  } catch (hookErr) {
+    console.error("Reward hook error:", hookErr.message);
+  }
+
+  return {
+    status: "credited",
+    amount: received,
+    coins: coinAmount,
+    bonusCoins,
+    referralBonus,
+    upgrade,
+    campaignReward,
+    message: "Deposit credited manually by admin."
+  };
+}
+
 /* ---------- Admin: review deposit ---------- */
 
 app.patch(
@@ -2170,13 +2284,20 @@ app.patch(
           message: "This deposit is already credited."
         });
       }
-
       if (!dep.transaction_hash) {
-        return res.status(400).json({
-          success: false,
-          message: "No transaction hash on this deposit. Ask the user to submit the TxID, then use Recheck."
-        });
+        try {
+          const result = await withTransaction(async client =>
+            manualCreditDeposit(client, dep.id, dep.user_id, adminNote)
+          );
+          return res.json({ success: true, ...result });
+        } catch (err) {
+          return res.status(400).json({
+            success: false,
+            message: err.message || "Manual credit failed."
+          });
+        }
       }
+
 
       try {
         const result = await withTransaction(async client =>
