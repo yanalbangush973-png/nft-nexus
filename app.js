@@ -3231,7 +3231,7 @@
       const status = String(item.status || "").toLowerCase();
       let actions = "Reviewed";
 
-      if (status === "pending") {
+     if (["pending", "submitted", "verifying"].includes(status)) {
         actions = `
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button class="nx-btn nx-btn-success" data-action="admin-withdrawal-review"
