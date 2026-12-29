@@ -2014,7 +2014,11 @@ app.post(
 
     const dep = found.rows[0];
 
-      if (!dep.transaction_hash) {
+      const txHash = String(dep.transaction_hash || "").trim();
+      const hasRealTx = txHash.length > 0 && !/^(null|undefined|none|0x?0*)$/i.test(txHash);
+
+      if (!hasRealTx) {
+
         try {
           const result = await withTransaction(async client =>
             manualCreditDeposit(client, dep.id, dep.user_id, adminNote)
@@ -2286,7 +2290,11 @@ app.patch(
           message: "This deposit is already credited."
         });
       }
-      if (!dep.transaction_hash) {
+      const txHash = String(dep.transaction_hash || "").trim();
+      const hasRealTx = txHash.length > 0 && !/^(null|undefined|none|0x?0*)$/i.test(txHash);
+
+      if (!hasRealTx) {
+
         try {
           const result = await withTransaction(async client =>
             manualCreditDeposit(client, dep.id, dep.user_id, adminNote)
@@ -2302,14 +2310,15 @@ app.patch(
 
 
       try {
-        const result = await withTransaction(async client =>
+              const result = await withTransaction(async client =>
           verifyAndCreditDeposit(
             client,
             dep.id,
             dep.user_id,
-            dep.transaction_hash
+            txHash
           )
         );
+
 
         return res.json({ success: true, ...result });
       } catch (err) {
