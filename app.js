@@ -1209,6 +1209,7 @@
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="nx-btn nx-btn-primary" data-page="deposit">＋ Deposit</button>
             <button class="nx-btn nx-btn-secondary" data-page="withdraw">↗ Withdraw</button>
+            <button class="nx-nav-item" data-page="admin-withdrawals">Withdrawals</button>
             <button class="nx-btn nx-btn-secondary" data-page="marketplace">◇ Marketplace</button>
             <button class="nx-btn nx-btn-secondary" data-page="transactions">⇄ Transactions</button>
           </div>
@@ -1419,88 +1420,64 @@
     }
   };
   async function renderDeposit() {
-    let configData = { success: false, networks: [], minimum_deposit: 100 };
+    const list = await apiGet("/deposits").catch(() => ({}));
+    const deposits = list.deposits || [];
 
-    try {
-      configData = await apiGet("/deposits/config");
-    } catch (err) {
-      configData = { success: false, networks: [], minimum_deposit: 100 };
-    }
-
-    const networks = Array.isArray(configData.networks) ? configData.networks : [];
-    const minimum = Number(configData.minimum_deposit || 100);
-
-    if (!networks.length) {
-      return `
-        ${pageHeading("Deposit USDT", "Deposits are temporarily unavailable.")}
-        <div class="nx-card">
-          <p class="nx-muted">
-            No deposit network is currently enabled. Please try again later.
-          </p>
-        </div>
-      `;
-    }
-
-    const first = networks[0];
-
-    window.__nxDeposit = {
-      networks: networks,
-      selected: first.code,
-      deposit: null
-    };
+    const rows = deposits.map(d => tableRow([
+      `#${d.id}`,
+      money(d.amount),
+      escapeHTML(d.method || ""),
+      badge(d.status),
+      new Date(d.created_at).toLocaleDateString()
+    ]));
 
     return `
-      ${pageHeading("Deposit USDT", "Send USDT to the treasury address and verify your transaction.")}
+      ${pageHeading("Deposit", "Add funds to your wallet.")}
 
-      <div class="nx-grid-2">
-        <div class="nx-card">
-          <h3>Step 1 — Choose Network & Amount</h3>
-
-          <div class="nx-field">
-            <div class="nx-label">Select Network</div>
-            <div id="nxNetworkList"
-              style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
-              ${networks.map((n, i) => `
-                <button type="button"
-                  class="nx-btn ${i === 0 ? "nx-btn-primary" : "nx-btn-secondary"}"
-                  data-network="${escapeHTML(n.code)}"
-                  onclick="nxDepositSelectNetwork('${escapeHTML(n.code)}')">
-                  ${escapeHTML(n.code)}
-                </button>
-              `).join("")}
-            </div>
-            <div class="nx-muted nx-small" id="nxNetworkName" style="margin-top:8px">
-              ${escapeHTML(first.name)}
-            </div>
-          </div>
-
-          <div class="nx-field">
-            <div class="nx-label">Amount (USDT)</div>
-            <input id="nxDepositAmount" class="nx-input" type="number"
-              min="${minimum}" step="0.01"
-              placeholder="Minimum ${minimum} USDT" />
-            <div class="nx-muted nx-small" style="margin-top:6px">
-              Minimum deposit: ${money(minimum)} USDT
-            </div>
-          </div>
-
-          <button type="button" class="nx-btn nx-btn-primary" style="width:100%"
-            onclick="nxDepositCreate()">
-            Create Deposit Request
-          </button>
-
-          <div id="nxDepositStep1Msg" class="nx-muted nx-small" style="margin-top:10px"></div>
+      <div class="nx-card">
+        <div class="nx-field">
+          <label class="nx-label">Amount</label>
+          <input class="nx-input" id="dp-amount" type="number" min="1" step="1" placeholder="1000">
         </div>
 
-        <div class="nx-card" id="nxDepositStep2">
-          <h3>Step 2 — Send & Verify</h3>
-          <p class="nx-muted nx-small">
-            Create a deposit request first to see the treasury address and QR code.
-          </p>
+        <div class="nx-field">
+          <label class="nx-label">Method</label>
+          <select class="nx-input" id="dp-method">
+            <option value="easypaisa">Easypaisa</option>
+            <option value="jazzcash">JazzCash</option>
+            <option value="bank">Bank Transfer</option>
+            <option value="usdt">USDT (BEP20)</option>
+          </select>
         </div>
+
+        <div class="nx-field">
+          <label class="nx-label">Transaction ID / Reference</label>
+          <input class="nx-input" id="dp-ref" placeholder="TXN123456">
+        </div>
+
+        <button class="nx-btn nx-btn-primary" data-action="request-deposit">
+          Submit Deposit
+        </button>
+
+        <p class="nx-muted nx-small" style="margin-top:12px">
+          Admin verifies within 24 hours. Balance credits after approval.
+        </p>
+      </div>
+
+      <div class="nx-card" style="margin-top:17px">
+        <div class="nx-label" style="margin-bottom:12px">History</div>
+        ${deposits.length ? `
+          <div class="nx-table-wrap">
+            <table class="nx-table">
+              <thead><tr><th>ID</th><th>Amount</th><th>Method</th><th>Status</th><th>Date</th></tr></thead>
+              <tbody>${rows.join("")}</tbody>
+            </table>
+          </div>
+        ` : emptyState("No deposits yet.")}
       </div>
     `;
   }
+
   async function renderDeposits() {
     const result = await apiGet("/deposits");
     const deposits = result.deposits || [];
@@ -2108,6 +2085,46 @@
       </div>
     `;
   }
+     async function renderAdminDeposits() {
+    if (!requireAdmin()) return "";
+
+    const result = await apiGet("/admin/deposits?status=pending");
+    const list = result.deposits || [];
+
+    const rows = list.map(d => tableRow([
+      `#${d.id}`,
+      escapeHTML(d.email || ""),
+      money(d.amount),
+      escapeHTML(d.method || ""),
+      escapeHTML(d.reference || "—"),
+      badge(d.status),
+      d.status === "pending" ? `
+        <button class="nx-btn nx-btn-primary" style="padding:6px 10px;font-size:12px"
+          data-action="approve-deposit" data-id="${d.id}">Approve</button>
+        <button class="nx-btn nx-btn-secondary" style="padding:6px 10px;font-size:12px"
+          data-action="reject-deposit" data-id="${d.id}">Reject</button>
+      ` : "—"
+    ]));
+
+    return `
+      ${pageHeading("Deposits", "Verify and credit user deposits.")}
+
+      <div class="nx-card">
+        ${list.length ? `
+          <div class="nx-table-wrap">
+            <table class="nx-table">
+              <thead>
+                <tr><th>ID</th><th>User</th><th>Amount</th><th>Method</th>
+                    <th>Reference</th><th>Status</th><th></th></tr>
+              </thead>
+              <tbody>${rows.join("")}</tbody>
+            </table>
+          </div>
+        ` : emptyState("No pending deposits.")}
+      </div>
+    `;
+  }
+
      async function renderAdminWithdrawals() {
     if (!requireAdmin()) return "";
 
@@ -3568,6 +3585,7 @@
       case "deposits": return renderDeposits();
       case "withdraw": return renderWithdraw();
       case "withdrawals": return renderWithdrawals();
+    case "admin-withdrawals": return renderAdminWithdrawals();
       case "transactions": return renderTransactions();
       case "marketplace": return renderMarketplace();
       case "create": return renderCreateNFT();
@@ -4341,6 +4359,30 @@
         const note = prompt("Reason for rejection:") || "";
         await apiPatch(`/admin/withdrawals/${id}`, { action: "reject", note: note });
         showToast("Withdrawal rejected.", "success");
+        renderApp();
+
+               } else if (action === "request-deposit") {
+        const amount = Number(($("#dp-amount") || {}).value || 0);
+        const method = ($("#dp-method") || {}).value || "easypaisa";
+        const reference = ($("#dp-ref") || {}).value || "";
+
+        await apiPost("/deposit", {
+          amount: amount,
+          method: method,
+          reference: reference
+        });
+
+        showToast("Deposit submitted.", "success");
+        renderApp();
+
+               } else if (action === "approve-deposit") {
+        await apiPatch(`/admin/deposits/${id}/approve`, {});
+        showToast("Deposit approved.", "success");
+        renderApp();
+      } else if (action === "reject-deposit") {
+        const note = prompt("Reason for rejection:") || "";
+        await apiPatch(`/admin/deposits/${id}/reject`, { note: note });
+        showToast("Deposit rejected.", "success");
         renderApp();
 
              } else if (action === "share-referral") {
