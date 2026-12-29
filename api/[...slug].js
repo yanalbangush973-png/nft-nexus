@@ -2014,12 +2014,20 @@ app.post(
 
     const dep = found.rows[0];
 
-    if (!dep.transaction_hash) {
-      return res.status(400).json({
-        success: false,
-        message: "No transaction hash on this deposit."
-      });
-    }
+      if (!dep.transaction_hash) {
+        try {
+          const result = await withTransaction(async client =>
+            manualCreditDeposit(client, dep.id, dep.user_id, adminNote)
+          );
+          return res.json({ success: true, ...result });
+        } catch (err) {
+          return res.status(400).json({
+            success: false,
+            message: err.message || "Manual credit failed."
+          });
+        }
+      }
+
 
     const result = await withTransaction(async client => {
       return verifyAndCreditDeposit(
@@ -2183,12 +2191,6 @@ app.patch(
         return res.status(400).json({ success: false, message: "This deposit is already credited." });
       }
 
-      if (!dep.transaction_hash) {
-        return res.status(400).json({
-          success: false,
-          message: "No transaction hash on this deposit. Ask the user to submit the TxID, then use Recheck."
-        });
-      }
 
       try {
         const result = await withTransaction(async client =>
