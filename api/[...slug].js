@@ -2033,13 +2033,14 @@ app.post(
       }
 
 
-    const result = await withTransaction(async client => {
-      return verifyAndCreditDeposit(
-        client,
-        dep.id,
-        dep.user_id,
-        dep.transaction_hash
-      );
+        const result = await withTransaction(async client => {
+        return verifyAndCreditDeposit(
+          client,
+          dep.id,
+          dep.user_id,
+          txHash
+        );
+
     });
 
     res.json({ success: true, ...result });
