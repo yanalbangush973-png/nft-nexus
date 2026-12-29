@@ -2121,6 +2121,129 @@ app.patch(
     }
   })
 );
+/* ---------- Admin: review deposit ---------- */
+
+app.patch(
+  "/api/admin/deposits/:id/review",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const action = String(req.body.action || "").toLowerCase();
+    const adminNote = cleanText(req.body.admin_note || "", 500);
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid deposit ID."
+      });
+    }
+
+    if (!["approve", "reject"].includes(action)) {
+      return res.status(400).json({
+        success: false,
+        message: "Action must be approve or reject."
+      });
+    }
+
+    /* ---------- APPROVE ---------- */
+    if (action === "approve") {
+      const found = await pool.query(
+        `SELECT id, user_id, transaction_hash, status
+           FROM nx_deposits
+          WHERE id = $1`,
+        [id]
+      );
+
+      if (!found.rows.length) {
+        return res.status(404).json({
+          success: false,
+          message: "Deposit not found."
+        });
+      }
+
+      const dep = found.rows[0];
+
+      if (String(dep.status).toLowerCase() === "credited") {
+        return res.status(400).json({
+          success: false,
+          message: "This deposit is already credited."
+        });
+      }
+
+      if (!dep.transaction_hash) {
+        return res.status(400).json({
+          success: false,
+          message: "No transaction hash on this deposit. Ask the user to submit the TxID, then use Recheck."
+        });
+      }
+
+      try {
+        const result = await withTransaction(async client =>
+          verifyAndCreditDeposit(
+            client,
+            dep.id,
+            dep.user_id,
+            dep.transaction_hash
+          )
+        );
+
+        return res.json({ success: true, ...result });
+      } catch (err) {
+        return res.status(400).json({
+          success: false,
+          message: err.message || "Deposit verification failed."
+        });
+      }
+    }
+
+    /* ---------- REJECT ---------- */
+    try {
+      const result = await withTransaction(async client => {
+        const found = await client.query(
+          `SELECT id, status FROM nx_deposits
+            WHERE id = $1
+            FOR UPDATE`,
+          [id]
+        );
+
+        if (!found.rows.length) {
+          throw new Error("Deposit not found.");
+        }
+
+        const current = String(found.rows[0].status).toLowerCase();
+
+        if (current === "credited") {
+          throw new Error("This deposit is already credited and cannot be rejected.");
+        }
+
+        if (current === "rejected") {
+          throw new Error("This deposit is already rejected.");
+        }
+
+        await client.query(
+          `UPDATE nx_deposits
+              SET status = 'rejected',
+                  verification_message = $2
+            WHERE id = $1`,
+          [id, adminNote || "Rejected by admin."]
+        );
+
+        return {
+          status: "rejected",
+          message: "Deposit rejected."
+        };
+      });
+
+      return res.json({ success: true, ...result });
+    } catch (err) {
+      return res.status(400).json({
+        success: false,
+        message: err.message || "Deposit review failed."
+      });
+    }
+  })
+);
 
 /* ============================================================
    BLIND BOXES
@@ -4102,6 +4225,131 @@ app.patch(
         : "Withdrawal rejected. Balance restored to the user.",
       withdrawal: result
     });
+  })
+);
+/* ---------- Admin: review withdrawal ---------- */
+
+app.patch(
+  "/api/admin/withdrawals/:id/review",
+  authenticateToken,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const id = Number(req.params.id);
+    const action = String(req.body.action || "").toLowerCase();
+    const adminNote = cleanText(req.body.admin_note || "", 500);
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid withdrawal ID."
+      });
+    }
+
+    if (!["approve", "reject"].includes(action)) {
+      return res.status(400).json({
+        success: false,
+        message: "Action must be approve or reject."
+      });
+    }
+
+    try {
+      const result = await withTransaction(async client => {
+        const found = await client.query(
+          `SELECT * FROM nx_withdrawals
+            WHERE id = $1
+            FOR UPDATE`,
+          [id]
+        );
+
+        if (!found.rows.length) {
+          throw new Error("Withdrawal request not found.");
+        }
+
+        const w = found.rows[0];
+        const current = String(w.status).toLowerCase();
+
+        if (current !== "pending") {
+          throw new Error(`This withdrawal is already ${current}.`);
+        }
+
+        const amount = Number(w.amount);
+
+        /* ---------- APPROVE ---------- */
+        if (action === "approve") {
+          await client.query(
+            `UPDATE nx_withdrawals
+                SET status = 'approved'
+              WHERE id = $1`,
+            [id]
+          );
+
+          await addTransaction(
+            client,
+            w.user_id,
+            "withdrawal",
+            amount,
+            "approved",
+            adminNote || "Withdrawal approved by admin.",
+            String(id)
+          );
+
+          return {
+            status: "approved",
+            amount,
+            message: "Withdrawal approved. Send the payment manually and record the TX hash."
+          };
+        }
+
+        /* ---------- REJECT ---------- */
+        await client.query(
+          `UPDATE nx_wallets
+              SET balance = balance + $2,
+                  updated_at = NOW()
+            WHERE user_id = $1`,
+          [w.user_id, amount]
+        );
+
+        await client.query(
+          `UPDATE nx_withdrawals
+              SET status = 'rejected'
+            WHERE id = $1`,
+          [id]
+        );
+
+        await addLedger(
+          client,
+          w.user_id,
+          "withdrawal_refund",
+          amount,
+          "in",
+          String(id),
+          "Withdrawal rejected; balance restored"
+        );
+
+        await addTransaction(
+          client,
+          w.user_id,
+          "withdrawal",
+          amount,
+          "rejected",
+          adminNote || "Withdrawal rejected by admin; balance restored.",
+          String(id)
+        );
+
+        return {
+          status: "rejected",
+          amount,
+          message: "Withdrawal rejected. Balance restored to the user."
+        };
+      });
+
+      return res.json({ success: true, ...result });
+    } catch (err) {
+      return res.status(400).json({
+        success: false,
+        message: err.message || "Withdrawal review failed."
+      });
+    }
   })
 );
 
