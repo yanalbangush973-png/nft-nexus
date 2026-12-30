@@ -1555,15 +1555,17 @@
     `;
   };
    async function renderWithdraw() {
-    const wallet = await apiGet("/wallet").catch(() => ({}));
+    const walletRes = await apiGet("/wallet").catch(() => ({}));
+    const wallet = walletRes.wallet || walletRes;
     const list = await apiGet("/withdrawals").catch(() => ({}));
     const withdrawals = list.withdrawals || [];
-    const balance = Number(wallet.balance || 0);
+    const balance = Number(wallet.balance ?? wallet.available_balance ?? 0);
 
     const rows = withdrawals.map(w => tableRow([
       `#${w.id}`,
       money(w.amount),
-      escapeHTML(w.method || ""),
+       escapeHTML(w.wallet_address || w.address || "—"),
+
       badge(w.status),
       new Date(w.created_at).toLocaleDateString()
     ]));
