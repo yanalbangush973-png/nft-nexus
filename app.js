@@ -1174,7 +1174,7 @@
           ${menuCard("referrals", "♧", "Referrals", "Invite and earn")}
           ${menuCard("profile", "◎", "My Profile", "Account settings")}
         </div>
-
+ </div>
 
       <div class="nx-grid">
         ${statCard("Available Balance", money(wallet.available_balance), "Coins available to use", "◈")}
