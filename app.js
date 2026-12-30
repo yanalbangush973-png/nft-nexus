@@ -1158,6 +1158,15 @@
   /* ==========================================================
      DASHBOARD
      ========================================================== */
+  function menuCard(page, icon, title, desc) {
+    return `
+      <button data-page="${page}" style="text-align:left;padding:14px;border:1px solid #1e293b;border-radius:12px;background:#0f172a;color:inherit;cursor:pointer;width:100%">
+        <div style="font-size:22px">${icon}</div>
+        <div style="font-weight:600;margin-top:6px">${title}</div>
+        <div class="nx-muted nx-small" style="margin-top:2px">${desc}</div>
+      </button>
+    `;
+  }
 
   async function renderDashboard() {
     let data;
