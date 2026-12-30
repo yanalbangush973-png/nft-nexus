@@ -1665,13 +1665,21 @@
     `;
   }
 
-  /* ==========================================================
-     TRANSACTIONS
-     ========================================================== */
-
   async function renderTransactions() {
     const result = await apiGet("/transactions");
     const transactions = result.transactions || [];
+
+    const sum = (pred) => transactions
+      .filter(pred)
+      .reduce((a, t) => a + Number(t.amount || 0), 0);
+
+    const isDeposit = t => String(t.type || "").toLowerCase().includes("deposit");
+    const isWithdraw = t => String(t.type || "").toLowerCase().includes("withdraw");
+    const isReward = t => /reward|bonus|earning|commission/i.test(String(t.type || ""));
+
+    const totalDeposit = sum(isDeposit);
+    const totalWithdraw = sum(isWithdraw);
+    const totalReward = sum(isReward);
 
     const rows = transactions.map(item => tableRow([
       escapeHTML(item.id),
@@ -1683,8 +1691,17 @@
     ]));
 
     return `
-      ${pageHeading("Transactions", "Your wallet transaction history.")}
-      <div class="nx-card">
+      ${pageHeading("Reports", "Your income and transaction history.")}
+
+      <div class="nx-grid">
+        ${statCard("Total Transactions", number(transactions.length, 0), "All records", "⇄")}
+        ${statCard("Total Deposits", money(totalDeposit), "Deposit report", "＋")}
+        ${statCard("Total Withdrawals", money(totalWithdraw), "Withdrawal report", "↗")}
+        ${statCard("Total Rewards", money(totalReward), "Reward history", "✦")}
+      </div>
+
+      <div class="nx-card" style="margin-top:17px">
+        ${pageHeading("Transaction History")}
         ${tableHTML(
           ["ID", "Type", "Amount", "Description", "Status", "Date"],
           rows,
@@ -1693,6 +1710,7 @@
       </div>
     `;
   }
+
 
   /* ==========================================================
      MARKETPLACE
