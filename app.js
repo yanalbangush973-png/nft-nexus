@@ -1159,74 +1159,59 @@
     const orders = data.orders || {};
     const nfts = data.nfts || {};
 
-    return `
+       return `
       ${pageHeading(`Welcome, ${state.user?.name || "Member"}`,
         "Here is a summary of your NFT Nexus account.")}
 
-      <div class="nx-card" style="margin-top:20px">
-        ${pageHeading("Menu")}
-               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
-          ${menuCard("deposit", "＋", "Deposit", "Add USDT to your wallet")}
-          ${menuCard("withdraw", "↗", "Withdraw", "Request a payout")}
-          ${menuCard("wallet", "◈", "My Wallet", "Balance and history")}
-          ${menuCard("marketplace", "◇", "Marketplace", "Buy and sell NFTs")}
-          ${menuCard("create", "✧", "Create NFT", "Mint a new NFT")}
-          ${menuCard("orders", "▤", "My Orders", "Your purchase orders")}
-          ${menuCard("transactions", "⇄", "Transactions", "Your full history")}
-          ${menuCard("referrals", "♧", "Referrals", "Invite and earn")}
-          ${menuCard("profile", "◎", "My Profile", "Account settings")}
-        </div>
- </div>
-
       <div class="nx-grid">
+        ${statCard("Total Balance", money(wallet.total_balance), "Available + locked", "◆")}
         ${statCard("Available Balance", money(wallet.available_balance), "Coins available to use", "◈")}
         ${statCard("Locked Balance", money(wallet.locked_balance), "Coins currently locked", "🔒")}
-        ${statCard("Total Balance", money(wallet.total_balance), "Available + locked", "◆")}
         ${statCard("Total Earned", money(wallet.total_earning), "Lifetime earnings", "✦")}
       </div>
 
-      <div class="nx-grid" style="margin-top:17px">
-        ${statCard("Total Deposited", money(wallet.total_deposit), "Approved deposits (coins)", "＋")}
-        ${statCard("Total Withdrawn", money(wallet.total_withdrawal), "Completed withdrawals", "↗")}
-        ${statCard("Deposit Requests", number(deposits.total, 0), `${number(deposits.pending, 0)} pending`, "↓")}
-        ${statCard("Withdrawal Requests", number(withdrawals.total, 0), `${number(withdrawals.pending, 0)} pending`, "↑")}
+      <div class="nx-card" style="margin-top:17px">
+        ${pageHeading("Quick Actions")}
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="nx-btn nx-btn-primary" data-page="deposit">＋ Deposit</button>
+          <button class="nx-btn nx-btn-secondary" data-page="withdraw">↗ Withdraw</button>
+          <button class="nx-btn nx-btn-secondary" data-page="wallet">◈ Wallet</button>
+          <button class="nx-btn nx-btn-secondary" data-page="transactions">⇄ Reports</button>
+        </div>
       </div>
 
-      <div class="nx-grid" style="margin-top:17px">
-        ${statCard("My Orders", number(orders.total, 0), `Volume ${money(orders.total_amount)}`, "▤")}
-        ${statCard("NFT Listings", number(nfts.total, 0), "NFTs you own", "◇")}
+      <div class="nx-card" style="margin-top:17px">
+        ${pageHeading("Income Overview")}
+        <div class="nx-grid">
+          ${statCard("Total Deposited", money(wallet.total_deposit), "Approved deposits", "＋")}
+          ${statCard("Total Withdrawn", money(wallet.total_withdrawal), "Completed withdrawals", "↗")}
+          ${statCard("Deposit Requests", number(deposits.total, 0), `${number(deposits.pending, 0)} pending`, "↓")}
+          ${statCard("Withdrawal Requests", number(withdrawals.total, 0), `${number(withdrawals.pending, 0)} pending`, "↑")}
+        </div>
       </div>
 
-          <div class="nx-card" style="margin-top:20px">
+      <div class="nx-card" style="margin-top:17px">
         ${pageHeading("Menu")}
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
           ${menuCard("deposit", "＋", "Deposit", "Add USDT to your wallet")}
           ${menuCard("withdraw", "↗", "Withdraw", "Request a payout")}
+          ${menuCard("wallet", "◈", "Wallet", "Balance and history")}
           ${menuCard("marketplace", "◇", "Marketplace", "Buy and sell NFTs")}
-          ${menuCard("transactions", "⇄", "Transactions", "Your full history")}
-          ${menuCard("referrals", "✦", "Referrals", "Invite and earn")}
-          ${menuCard("orders", "▤", "Orders", "Your purchase orders")}
+          ${menuCard("orders", "▤", "My Assets", "Your NFTs and orders")}
+          ${menuCard("transactions", "⇄", "Reports", "Income and history")}
+          ${menuCard("referrals", "♧", "Referrals", "Invite and earn")}
+          ${menuCard("profile", "◎", "Profile", "Account settings")}
         </div>
       </div>
 
-      <div class="nx-grid-2" style="margin-top:20px">
-        <div class="nx-card">
-          ${pageHeading("Quick Actions")}
-          <div style="display:flex;gap:10px;flex-wrap:wrap">
-            <button class="nx-btn nx-btn-primary" data-page="deposit">＋ Deposit</button>
-            <button class="nx-btn nx-btn-secondary" data-page="withdraw">↗ Withdraw</button>
-          </div>
-        </div>
-
-        <div class="nx-card">
-          ${pageHeading("Account Status")}
-          <p class="nx-muted nx-small">Account: ${badge(state.user?.status || "active")}</p>
-          <p class="nx-muted nx-small">
-            Referral Code:
-            <strong class="nx-gold">${escapeHTML(state.user?.referral_code || "—")}</strong>
-          </p>
-          <p class="nx-muted nx-small">Registered: ${shortDate(state.user?.created_at)}</p>
-        </div>
+      <div class="nx-card" style="margin-top:17px">
+        ${pageHeading("Account Status")}
+        <p class="nx-muted nx-small">Account: ${badge(state.user?.status || "active")}</p>
+        <p class="nx-muted nx-small">
+          Referral Code:
+          <strong class="nx-gold">${escapeHTML(state.user?.referral_code || "—")}</strong>
+        </p>
+        <p class="nx-muted nx-small">Registered: ${shortDate(state.user?.created_at)}</p>
       </div>
     `;
   }
