@@ -1427,6 +1427,39 @@
     const list = await apiGet("/deposits").catch(() => ({}));
     const deposits = list.deposits || [];
 
+    const DEPOSIT_APPS = [
+      { name: "Binance",   color: "#F0B90B", initial: "B", time: "Instant – 3 minutes",  fee: "0%", limits: "10 – 100,000 USDT" },
+      { name: "OKX",       color: "#111827", initial: "O", time: "Instant – 3 minutes",  fee: "0%", limits: "10 – 100,000 USDT" },
+      { name: "Bybit",     color: "#F7A600", initial: "B", time: "Instant – 3 minutes",  fee: "0%", limits: "10 – 100,000 USDT" },
+      { name: "KuCoin",    color: "#24AE8F", initial: "K", time: "Instant – 3 minutes",  fee: "0%", limits: "10 – 100,000 USDT" },
+      { name: "NO WALLET", color: "#4F46E5", initial: "N", time: "Instant – 1 minute",   fee: "0%", limits: "1 – 1,000,000 USDT" }
+    ];
+
+    const appCards = DEPOSIT_APPS.map(a => `
+      <div style="display:flex;gap:12px;padding:14px;border:1px solid #1e293b;border-radius:12px;margin-top:10px;align-items:flex-start">
+        <div style="width:44px;height:44px;border-radius:10px;background:${a.color};display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff;font-size:18px;flex:0 0 44px">${a.initial}</div>
+        <div style="flex:1">
+          <div style="font-weight:600;font-size:15px">${a.name}</div>
+          <div class="nx-muted nx-small" style="margin-top:4px">Processing time: ${a.time}</div>
+          <div class="nx-muted nx-small">Fee: ${a.fee}</div>
+          <div class="nx-muted nx-small">Limits: ${a.limits}</div>
+        </div>
+      </div>
+    `).join("");
+
+    const addressCards = networks.map(n => `
+      <div style="margin-top:12px;padding:12px;border:1px solid #1e293b;border-radius:10px">
+        <div class="nx-label">${escapeHTML(n.name)} (${escapeHTML(n.code)})</div>
+        <div style="word-break:break-all;font-family:monospace;margin-top:6px">${escapeHTML(n.address)}</div>
+        <button class="nx-btn nx-btn-secondary" data-action="copy-text"
+          data-copy="${escapeHTML(n.address)}" style="margin-top:8px">Copy Address</button>
+      </div>
+    `).join("");
+
+    const options = networks.map(n =>
+      `<option value="${escapeHTML(n.code)}">${escapeHTML(n.name)} — ${escapeHTML(n.token)}</option>`
+    ).join("");
+
     const rows = deposits.map(d => tableRow([
       `#${d.id}`,
       money(d.amount ?? 0),
@@ -1435,25 +1468,21 @@
       shortDate(d.created_at)
     ]));
 
-    const addressCards = networks.map(n => `
-      <div style="margin-top:12px;padding:12px;border:1px solid #1e293b;border-radius:10px">
-        <div class="nx-label">${escapeHTML(n.name)} (${escapeHTML(n.code)})</div>
-        <div style="word-break:break-all;font-family:monospace;margin-top:6px">${escapeHTML(n.address)}</div>
-        <button class="nx-btn nx-btn-secondary" data-action="copy-deposit-address"
-          data-text="${escapeHTML(n.address)}" style="margin-top:8px">Copy Address</button>
-      </div>
-    `).join("");
-
-    const options = networks.map(n =>
-      `<option value="${escapeHTML(n.code)}">${escapeHTML(n.name)} — ${escapeHTML(n.token)}</option>`
-    ).join("");
-
     return `
-      ${pageHeading("Deposit", "Send USDT to the address below, then paste your transaction hash.")}
+      ${pageHeading("Deposit", "Send USDT from any exchange or wallet, then paste your transaction hash.")}
 
       <div class="nx-card">
+        <div class="nx-label" style="margin-bottom:4px">Deposit from any exchange or wallet</div>
+        ${appCards}
+      </div>
+
+      <div class="nx-card" style="margin-top:17px">
         <div class="nx-label" style="margin-bottom:8px">Send USDT to this address</div>
         ${addressCards || emptyState("No deposit networks available.")}
+        <p class="nx-muted nx-small" style="margin-top:12px;line-height:1.7">
+          ⚠️ Send only USDT on the BEP20 (BSC) or TRC20 (TRON) network.<br>
+          Sending on any other network will result in loss of funds.
+        </p>
       </div>
 
       <div class="nx-card" style="margin-top:17px">
@@ -1469,7 +1498,7 @@
 
         <div class="nx-field">
           <label class="nx-label">Transaction Hash (TxID)</label>
-          <input class="nx-input" id="dp-txid" placeholder="Paste the TxID from your wallet">
+          <input class="nx-input" id="dp-txid" placeholder="Paste the TxID from your wallet or exchange">
         </div>
 
         <button class="nx-btn nx-btn-primary" data-action="request-deposit">
@@ -1491,34 +1520,6 @@
             </table>
           </div>
         ` : emptyState("No deposits yet.")}
-      </div>
-    `;
-  }
-
-  async function renderDeposits() {
-    const result = await apiGet("/deposits");
-    const deposits = result.deposits || [];
-
-    const rows = deposits.map(item => tableRow([
-      escapeHTML(item.id),
-      escapeHTML(item.network || "—"),
-      money(item.amount_usdt ?? item.amount ?? 0),
-      money(item.received_amount ?? 0),
-      money(item.coin_amount ?? 0),
-      escapeHTML(item.txid || item.transaction_hash || "—"),
-      badge(item.status),
-      shortDate(item.created_at)
-    ]));
-
-    return `
-      ${pageHeading("Deposit History", "Your deposit requests and their review status.",
-        `<button class="nx-btn nx-btn-primary" data-page="deposit">＋ New Deposit</button>`)}
-      <div class="nx-card">
-        ${tableHTML(
-          ["ID", "Network", "USDT", "Received", "Coins", "Transaction Hash", "Status", "Date"],
-          rows,
-          "You have not submitted any deposit requests yet."
-        )}
       </div>
     `;
   }
