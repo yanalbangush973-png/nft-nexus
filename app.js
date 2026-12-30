@@ -1419,42 +1419,57 @@
       if (msg) msg.textContent = err.message || "Verification failed.";
     }
   };
-  async function renderDeposit() {
+   async function renderDeposit() {
+    const cfg = await apiGet("/deposits/config").catch(() => ({ networks: [], minimum_deposit: 100 }));
+    const networks = cfg.networks || [];
+    const minimum = Number(cfg.minimum_deposit || 100);
+
     const list = await apiGet("/deposits").catch(() => ({}));
     const deposits = list.deposits || [];
 
     const rows = deposits.map(d => tableRow([
       `#${d.id}`,
-      money(d.amount),
-      escapeHTML(d.method || ""),
+      money(d.amount ?? 0),
+      escapeHTML(d.network || "—"),
       badge(d.status),
-      new Date(d.created_at).toLocaleDateString()
+      shortDate(d.created_at)
     ]));
 
+    const addressCards = networks.map(n => `
+      <div style="margin-top:12px;padding:12px;border:1px solid #1e293b;border-radius:10px">
+        <div class="nx-label">${escapeHTML(n.name)} (${escapeHTML(n.code)})</div>
+        <div style="word-break:break-all;font-family:monospace;margin-top:6px">${escapeHTML(n.address)}</div>
+        <button class="nx-btn nx-btn-secondary" data-action="copy-deposit-address"
+          data-text="${escapeHTML(n.address)}" style="margin-top:8px">Copy Address</button>
+      </div>
+    `).join("");
+
+    const options = networks.map(n =>
+      `<option value="${escapeHTML(n.code)}">${escapeHTML(n.name)} — ${escapeHTML(n.token)}</option>`
+    ).join("");
+
     return `
-      ${pageHeading("Deposit", "Add funds to your wallet.")}
+      ${pageHeading("Deposit", "Send USDT to the address below, then paste your transaction hash.")}
 
       <div class="nx-card">
+        <div class="nx-label" style="margin-bottom:8px">Send USDT to this address</div>
+        ${addressCards || emptyState("No deposit networks available.")}
+      </div>
+
+      <div class="nx-card" style="margin-top:17px">
         <div class="nx-field">
-          <label class="nx-label">Amount</label>
-          <input class="nx-input" id="dp-amount" type="number" min="1" step="1" placeholder="1000">
-        </div>
-        <div class="nx-field">
-          <label class="nx-label">Method</label>
-          <select class="nx-input" id="dp-method">
-            <option value="usdt" selected>USDT (BEP20)</option>
-            <option value="easypaisa" disabled>Easypaisa — Coming Soon</option>
-            <option value="jazzcash" disabled>JazzCash — Coming Soon</option>
-            <option value="bank" disabled>Bank Transfer — Coming Soon</option>
-          </select>
-          <p class="nx-muted nx-small" style="margin-top:8px">
-            Easypaisa, JazzCash and Bank Transfer will be available soon.
-          </p>
+          <label class="nx-label">Network</label>
+          <select class="nx-input" id="dp-network">${options}</select>
         </div>
 
         <div class="nx-field">
-          <label class="nx-label">Transaction ID / Reference</label>
-          <input class="nx-input" id="dp-ref" placeholder="TXN123456">
+          <label class="nx-label">Amount (USDT)</label>
+          <input class="nx-input" id="dp-amount" type="number" min="${minimum}" step="1" placeholder="${minimum}">
+        </div>
+
+        <div class="nx-field">
+          <label class="nx-label">Transaction Hash (TxID)</label>
+          <input class="nx-input" id="dp-txid" placeholder="Paste the TxID from your wallet">
         </div>
 
         <button class="nx-btn nx-btn-primary" data-action="request-deposit">
@@ -1462,7 +1477,7 @@
         </button>
 
         <p class="nx-muted nx-small" style="margin-top:12px">
-          Admin verifies within 24 hours. Balance credits after approval.
+          Minimum ${minimum} USDT. Coins are credited after blockchain confirmation.
         </p>
       </div>
 
@@ -1471,7 +1486,7 @@
         ${deposits.length ? `
           <div class="nx-table-wrap">
             <table class="nx-table">
-              <thead><tr><th>ID</th><th>Amount</th><th>Method</th><th>Status</th><th>Date</th></tr></thead>
+              <thead><tr><th>ID</th><th>Amount</th><th>Network</th><th>Status</th><th>Date</th></tr></thead>
               <tbody>${rows.join("")}</tbody>
             </table>
           </div>
@@ -4362,19 +4377,31 @@
         await apiPatch(`/admin/withdrawals/${id}`, { action: "reject", note: note });
         showToast("Withdrawal rejected.", "success");
         renderApp();
+      } else if (action === "copy-deposit-address") {
+        const text = el.dataset.text || "";
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast("Address copied.", "success");
+        } catch {
+          showToast("Copy failed. Select and copy manually.", "warning");
+        }
 
-               } else if (action === "request-deposit") {
+                 } else if (action === "request-deposit") {
         const amount = Number(($("#dp-amount") || {}).value || 0);
-        const method = ($("#dp-method") || {}).value || "easypaisa";
-        const reference = ($("#dp-ref") || {}).value || "";
+        const network = ($("#dp-network") || {}).value || "";
+        const txid = (($("#dp-txid") || {}).value || "").trim();
+
+        if (!amount || !network) {
+          return showToast("Enter an amount and choose a network.", "warning");
+        }
 
         await apiPost("/deposit", {
-          amount: amount,
-          method: method,
-          reference: reference
+          amount_usdt: amount,
+          network: network,
+          transaction_hash: txid || undefined
         });
 
-        showToast("Deposit submitted.", "success");
+        showToast("Deposit submitted. Verification in progress.", "success");
         renderApp();
 
                } else if (action === "approve-deposit") {
