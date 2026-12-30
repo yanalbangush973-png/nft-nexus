@@ -1439,15 +1439,17 @@
           <label class="nx-label">Amount</label>
           <input class="nx-input" id="dp-amount" type="number" min="1" step="1" placeholder="1000">
         </div>
-
         <div class="nx-field">
           <label class="nx-label">Method</label>
           <select class="nx-input" id="dp-method">
-            <option value="easypaisa">Easypaisa</option>
-            <option value="jazzcash">JazzCash</option>
-            <option value="bank">Bank Transfer</option>
-            <option value="usdt">USDT (BEP20)</option>
+            <option value="usdt" selected>USDT (BEP20)</option>
+            <option value="easypaisa" disabled>Easypaisa — Coming Soon</option>
+            <option value="jazzcash" disabled>JazzCash — Coming Soon</option>
+            <option value="bank" disabled>Bank Transfer — Coming Soon</option>
           </select>
+          <p class="nx-muted nx-small" style="margin-top:8px">
+            Easypaisa, JazzCash and Bank Transfer will be available soon.
+          </p>
         </div>
 
         <div class="nx-field">
