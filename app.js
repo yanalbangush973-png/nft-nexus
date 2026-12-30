@@ -1139,63 +1139,14 @@
   }
 
   async function renderDashboard() {
-    let data;
-
-    try {
-      data = await apiGet("/dashboard");
-    } catch (error) {
-      return `
-        <div class="nx-card">
-          ${pageHeading("Dashboard")}
-          ${emptyState(error.message, "⚠")}
-          <button class="nx-btn nx-btn-secondary" data-action="reload-page">Try Again</button>
-        </div>
-      `;
-    }
-
-    const wallet = data.wallet || {};
-    const deposits = data.deposits || {};
-    const withdrawals = data.withdrawals || {};
-    const orders = data.orders || {};
-    const nfts = data.nfts || {};
-
-       return `
+    return `
       ${pageHeading(`Welcome, ${state.user?.name || "Member"}`,
-        "Here is a summary of your NFT Nexus account.")}
+        "Choose a section to continue.")}
 
-      <div class="nx-grid">
-        ${statCard("Total Balance", money(wallet.total_balance), "Available + locked", "◆")}
-        ${statCard("Available Balance", money(wallet.available_balance), "Coins available to use", "◈")}
-        ${statCard("Locked Balance", money(wallet.locked_balance), "Coins currently locked", "🔒")}
-        ${statCard("Total Earned", money(wallet.total_earning), "Lifetime earnings", "✦")}
-      </div>
-
-      <div class="nx-card" style="margin-top:17px">
-        ${pageHeading("Quick Actions")}
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button class="nx-btn nx-btn-primary" data-page="deposit">＋ Deposit</button>
-          <button class="nx-btn nx-btn-secondary" data-page="withdraw">↗ Withdraw</button>
-          <button class="nx-btn nx-btn-secondary" data-page="wallet">◈ Wallet</button>
-          <button class="nx-btn nx-btn-secondary" data-page="transactions">⇄ Reports</button>
-        </div>
-      </div>
-
-      <div class="nx-card" style="margin-top:17px">
-        ${pageHeading("Income Overview")}
-        <div class="nx-grid">
-          ${statCard("Total Deposited", money(wallet.total_deposit), "Approved deposits", "＋")}
-          ${statCard("Total Withdrawn", money(wallet.total_withdrawal), "Completed withdrawals", "↗")}
-          ${statCard("Deposit Requests", number(deposits.total, 0), `${number(deposits.pending, 0)} pending`, "↓")}
-          ${statCard("Withdrawal Requests", number(withdrawals.total, 0), `${number(withdrawals.pending, 0)} pending`, "↑")}
-        </div>
-      </div>
-
-      <div class="nx-card" style="margin-top:17px">
+      <div class="nx-card" style="margin-top:20px">
         ${pageHeading("Menu")}
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
-          ${menuCard("deposit", "＋", "Deposit", "Add USDT to your wallet")}
-          ${menuCard("withdraw", "↗", "Withdraw", "Request a payout")}
-          ${menuCard("wallet", "◈", "Wallet", "Balance and history")}
+          ${menuCard("wallet", "◈", "Wallet", "Balance, deposit and withdraw")}
           ${menuCard("marketplace", "◇", "Marketplace", "Buy and sell NFTs")}
           ${menuCard("orders", "▤", "My Assets", "Your NFTs and orders")}
           ${menuCard("transactions", "⇄", "Reports", "Income and history")}
