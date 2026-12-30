@@ -1142,17 +1142,7 @@
         ${statCard("Membership", "Levels", "Unlock higher rewards", "★")}
       </div>
 
-      <div class="nx-card" style="margin-top:20px">
-        ${pageHeading("Important Platform Information")}
-        <p class="nx-muted nx-small" style="line-height:1.9">
-          Deposits and withdrawals are requests reviewed manually by the platform
-          administrator. A deposit request does not mean payment has been verified
-          or credited. NFT purchases use the platform's internal coin balance.
-          No investment return, interest or profit is guaranteed on any balance.
-        </p>
-      </div>
-    `;
-  }
+     
 
 
   /* ==========================================================
@@ -1192,6 +1182,18 @@
     return `
       ${pageHeading(`Welcome, ${state.user?.name || "Member"}`,
         "Here is a summary of your NFT Nexus account.")}
+
+      <div class="nx-card" style="margin-top:20px">
+        ${pageHeading("Menu")}
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
+          ${menuCard("deposit", "＋", "Deposit", "Add USDT to your wallet")}
+          ${menuCard("withdraw", "↗", "Withdraw", "Request a payout")}
+          ${menuCard("marketplace", "◇", "Marketplace", "Buy and sell NFTs")}
+          ${menuCard("transactions", "⇄", "Transactions", "Your full history")}
+          ${menuCard("referrals", "✦", "Referrals", "Invite and earn")}
+          ${menuCard("orders", "▤", "Orders", "Your purchase orders")}
+        </div>
+      </div>
 
       <div class="nx-grid">
         ${statCard("Available Balance", money(wallet.available_balance), "Coins available to use", "◈")}
@@ -3703,7 +3705,11 @@
 
     try {
       const content = await renderPageContent();
-      app.innerHTML = appShell(content);
+           const backBtn = (state.currentPage !== "dashboard" && state.currentPage !== "home")
+        ? `<button class="nx-btn nx-btn-secondary" data-page="dashboard" style="margin-bottom:14px">← Back to Dashboard</button>`
+        : "";
+      app.innerHTML = appShell(backBtn + content);
+
     } catch (error) {
       console.error("Page rendering error:", error);
       app.innerHTML = appShell(`
