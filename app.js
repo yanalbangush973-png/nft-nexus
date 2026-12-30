@@ -1580,24 +1580,11 @@
           <input class="nx-input" id="wd-amount" type="number" min="500" step="1" placeholder="500">
         </div>
 
-        <div class="nx-field">
-          <label class="nx-label">Method</label>
-          <select class="nx-input" id="wd-method">
-            <option value="easypaisa">Easypaisa</option>
-            <option value="jazzcash">JazzCash</option>
-            <option value="bank">Bank Transfer</option>
-          </select>
+              <div class="nx-field">
+          <label class="nx-label">USDT Wallet Address (BEP20 / TRC20)</label>
+          <input class="nx-input" id="wd-address" placeholder="0x... or T...">
         </div>
 
-        <div class="nx-field">
-          <label class="nx-label">Account Name</label>
-          <input class="nx-input" id="wd-name" placeholder="Full name">
-        </div>
-
-        <div class="nx-field">
-          <label class="nx-label">Account Number</label>
-          <input class="nx-input" id="wd-number" placeholder="03XXXXXXXXX">
-        </div>
 
         <button class="nx-btn nx-btn-primary" data-action="request-withdrawal">
           Request Withdrawal
