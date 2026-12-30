@@ -894,7 +894,6 @@
       </button>
     `;
   }
-
   function sidebarHTML() {
     const user = state.user || {};
     const displayName = user.name || user.full_name || "Member";
@@ -909,25 +908,6 @@
           <nav class="nx-nav">
             ${navButton("dashboard", "Dashboard", "▦")}
             ${navButton("wallet", "My Wallet", "◈")}
-            ${navButton("deposit", "Deposit", "＋")}
-            ${navButton("withdraw", "Withdraw", "↗")}
-            ${navButton("transactions", "Transactions", "⇄")}
-          </nav>
-        </div>
-
-        <div>
-          <div class="nx-nav-label">Marketplace</div>
-          <nav class="nx-nav">
-            ${navButton("marketplace", "NFT Marketplace", "◇")}
-            ${navButton("create", "Create NFT", "✧")}
-            ${navButton("orders", "My Orders", "▤")}
-          </nav>
-        </div>
-
-        <div>
-          <div class="nx-nav-label">Account</div>
-          <nav class="nx-nav">
-            ${navButton("referrals", "Referrals", "♧")}
             ${navButton("profile", "My Profile", "◎")}
           </nav>
         </div>
@@ -943,18 +923,15 @@
               ${navButton("adminUsers", "Manage Users", "♙")}
               ${navButton("adminOrders", "Manage Orders", "▤")}
               ${navButton("adminNFTs", "Manage NFTs", "◇")}
-                           ${navButton("adminTreasury", "Treasury", "◈")}
-                           ${navButton("adminNetworks", "Deposit Networks", "◉")}
-                      ${navButton("adminCampaigns", "Referral Campaign", "◆")}
-                           ${navButton("adminDailyClaims", "Daily Claims", "◐")}
+              ${navButton("adminTreasury", "Treasury", "◈")}
+              ${navButton("adminNetworks", "Deposit Networks", "◉")}
+              ${navButton("adminCampaigns", "Referral Campaign", "◆")}
+              ${navButton("adminDailyClaims", "Daily Claims", "◐")}
               ${navButton("adminBlindBoxes", "Blind Boxes", "◇")}
               ${navButton("adminPromotions", "Promotions", "▤")}
-
-
-                   ${navButton("adminReferrals", "Referral Approvals", "♧")}
+              ${navButton("adminReferrals", "Referral Approvals", "♧")}
               ${navButton("adminMembership", "Membership Levels", "★")}
               ${navButton("adminBanners", "Banners", "▣")}
-
               ${navButton("adminSettings", "Settings", "⚙")}
             </nav>
           </div>
@@ -974,6 +951,7 @@
       </aside>
     `;
   }
+
 
   function appShell(content) {
     const title = PAGE_TITLES[state.currentPage] || "NFT Nexus";
@@ -1185,15 +1163,18 @@
 
       <div class="nx-card" style="margin-top:20px">
         ${pageHeading("Menu")}
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
+               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
           ${menuCard("deposit", "＋", "Deposit", "Add USDT to your wallet")}
           ${menuCard("withdraw", "↗", "Withdraw", "Request a payout")}
+          ${menuCard("wallet", "◈", "My Wallet", "Balance and history")}
           ${menuCard("marketplace", "◇", "Marketplace", "Buy and sell NFTs")}
+          ${menuCard("create", "✧", "Create NFT", "Mint a new NFT")}
+          ${menuCard("orders", "▤", "My Orders", "Your purchase orders")}
           ${menuCard("transactions", "⇄", "Transactions", "Your full history")}
-          ${menuCard("referrals", "✦", "Referrals", "Invite and earn")}
-          ${menuCard("orders", "▤", "Orders", "Your purchase orders")}
+          ${menuCard("referrals", "♧", "Referrals", "Invite and earn")}
+          ${menuCard("profile", "◎", "My Profile", "Account settings")}
         </div>
-      </div>
+
 
       <div class="nx-grid">
         ${statCard("Available Balance", money(wallet.available_balance), "Coins available to use", "◈")}
