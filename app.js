@@ -1209,7 +1209,7 @@
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="nx-btn nx-btn-primary" data-page="deposit">＋ Deposit</button>
             <button class="nx-btn nx-btn-secondary" data-page="withdraw">↗ Withdraw</button>
-            <button class="nx-nav-item" data-page="admin-withdrawals">Withdrawals</button>
+                     <button class="nx-btn nx-btn-secondary" data-page="admin-withdrawals">Withdrawals</button>
             <button class="nx-btn nx-btn-secondary" data-page="marketplace">◇ Marketplace</button>
             <button class="nx-btn nx-btn-secondary" data-page="transactions">⇄ Transactions</button>
           </div>
@@ -1580,7 +1580,7 @@
 
         <div class="nx-field">
           <label class="nx-label">Amount</label>
-          <input class="nx-input" id="wd-amount" type="number" min="500" step="1" placeholder="500">
+         <input class="nx-input" id="wd-amount" type="number" min="30" step="1" placeholder="30">
         </div>
 
               <div class="nx-field">
@@ -1594,7 +1594,7 @@
         </button>
 
         <p class="nx-muted nx-small" style="margin-top:12px">
-          Minimum 500. Reviewed within 24 hours.
+         Minimum 30. Reviewed within 24 hours.
         </p>
       </div>
 
@@ -2023,7 +2023,8 @@
             value="${escapeHTML(result.referral_link || "")}" readonly>
                <div style="display:flex;gap:10px;flex-wrap:wrap">
           <button class="nx-btn nx-btn-primary" data-action="copy-referral">Copy Link</button>
-          <button class="nx-btn nx-btn-secondary" data-action="share-referral">Share Link</button>
+               <button class="nx-btn nx-btn-primary" data-action="share-referral">Share Link</button>
+
         </div>
 
       </div>
