@@ -4516,7 +4516,6 @@ app.use((error, req, res, next) => {
       message: "Request body is too large."
     });
   }
-
   console.error("API error:", error.message);
 
   const message = String(error.message || "");
@@ -4531,12 +4530,26 @@ app.use((error, req, res, next) => {
   else if (message.includes("cannot purchase your own")) status = 400;
   else if (message.includes("no longer available")) status = 409;
   else if (message.includes("Invalid")) status = 400;
+  else if (message.includes("Minimum withdrawal")) status = 400;
+  else if (message.includes("Minimum deposit")) status = 400;
+  else if (message.includes("withdrawal limit")) status = 400;
+  else if (message.includes("pending withdrawal")) status = 409;
+  else if (message.includes("are required")) status = 400;
+  else if (message.includes("is required")) status = 400;
+  else if (message.includes("not available")) status = 400;
+  else if (message.includes("Transaction hash")) status = 400;
+  else if (message.includes("Underpaid")) status = 400;
+  else if (message.includes("Waiting for confirmations")) status = 400;
+  else if (message.includes("Only approved withdrawals")) status = 400;
+  else if (message.includes("Action must be")) status = 400;
+  else if (message.includes("provider is unavailable")) status = 503;
 
   res.status(status).json({
     success: false,
     message: status === 500 ? "Internal server error." : message
   });
 });
+
 
 /* ============================================================
    START
