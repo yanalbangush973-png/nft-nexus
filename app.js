@@ -1120,7 +1120,9 @@
         ${statCard("Membership", "Levels", "Unlock higher rewards", "★")}
       </div>
 
-     
+         `;
+  }
+
 
 
   /* ==========================================================
