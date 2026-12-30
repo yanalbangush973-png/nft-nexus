@@ -4378,7 +4378,7 @@
         showToast("Withdrawal rejected.", "success");
         renderApp();
       } else if (action === "copy-deposit-address") {
-        const text = el.dataset.text || "";
+        const text = element.dataset.text || "";
         try {
           await navigator.clipboard.writeText(text);
           showToast("Address copied.", "success");
