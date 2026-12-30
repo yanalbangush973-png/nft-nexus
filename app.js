@@ -1216,21 +1216,39 @@
     `;
   }
 
-  /* ==========================================================
-     WALLET
-     ========================================================== */
-
   async function renderWallet() {
     const result = await apiGet("/wallet");
     const wallet = result.wallet || {};
+
+    const depRes = await apiGet("/deposits").catch(() => ({}));
+    const deposits = depRes.deposits || [];
+
+    const wdRes = await apiGet("/withdrawals").catch(() => ({}));
+    const withdrawals = wdRes.withdrawals || [];
+
+    const depRows = deposits.slice(0, 5).map(d => tableRow([
+      `#${d.id}`,
+      money(d.amount ?? 0),
+      escapeHTML(d.network || "—"),
+      badge(d.status),
+      shortDate(d.created_at)
+    ]));
+
+    const wdRows = withdrawals.slice(0, 5).map(w => tableRow([
+      `#${w.id}`,
+      money(w.amount ?? 0),
+      escapeHTML(w.wallet_address || w.address || "—"),
+      badge(w.status),
+      shortDate(w.created_at)
+    ]));
 
     return `
       ${pageHeading("My Wallet", "Your coin balance and account totals.")}
 
       <div class="nx-grid">
+        ${statCard("Total Balance", money(wallet.total_balance), "Available + locked", "◆")}
         ${statCard("Available Balance", money(wallet.available_balance), "Available to spend", "◈")}
         ${statCard("Locked Balance", money(wallet.locked_balance), "Currently locked", "🔒")}
-        ${statCard("Total Balance", money(wallet.total_balance), "Available + locked", "◆")}
         ${statCard("Total Earned", money(wallet.total_earning), "Lifetime earnings", "✦")}
       </div>
 
@@ -1246,6 +1264,24 @@
           <button class="nx-btn nx-btn-secondary" data-page="withdraw">Request Withdrawal</button>
           <button class="nx-btn nx-btn-secondary" data-page="transactions">View Transactions</button>
         </div>
+      </div>
+
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("Deposit History")}
+        ${deposits.length ? tableHTML(
+          ["ID", "Amount", "Network", "Status", "Date"],
+          depRows,
+          "No deposits yet."
+        ) : emptyState("No deposits yet.")}
+      </div>
+
+      <div class="nx-card" style="margin-top:18px">
+        ${pageHeading("Withdrawal History")}
+        ${withdrawals.length ? tableHTML(
+          ["ID", "Amount", "Address", "Status", "Date"],
+          wdRows,
+          "No withdrawals yet."
+        ) : emptyState("No withdrawals yet.")}
       </div>
     `;
   }
