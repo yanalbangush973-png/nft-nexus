@@ -4355,8 +4355,7 @@
         showToast(result.message || "Withdrawal request submitted.", "success");
         renderApp();
 
-        showToast("Withdrawal requested.", "success");
-        renderApp();
+      
       } else if (action === "filter-withdrawals") {
         adminWithdrawStatus = id;
         renderApp();
