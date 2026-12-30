@@ -4337,18 +4337,21 @@
           "success"
         );
         renderApp();
-      } else if (action === "request-withdrawal") {
+          } else if (action === "request-withdrawal") {
         const amount = Number(($("#wd-amount") || {}).value || 0);
-        const method = ($("#wd-method") || {}).value || "easypaisa";
-        const accountName = ($("#wd-name") || {}).value || "";
-        const accountNumber = ($("#wd-number") || {}).value || "";
+        const address = (($("#wd-address") || {}).value || "").trim();
 
-        await apiPost("/withdrawals", {
-          amount: amount,
-          method: method,
-          account_name: accountName,
-          account_number: accountNumber
+        if (!amount || !address) {
+          return showToast("Enter an amount and a wallet address.", "warning");
+        }
+
+        const result = await apiPost("/withdraw", {
+          amount_coins: amount,
+          wallet_address: address
         });
+
+        showToast(result.message || "Withdrawal request submitted.", "success");
+        renderApp();
 
         showToast("Withdrawal requested.", "success");
         renderApp();
