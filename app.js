@@ -125,7 +125,7 @@
     deposits: "Deposit History",
     withdraw: "Withdraw",
     withdrawals: "Withdrawal History",
-    transactions: "Transactions",
+     transactions: "Reports",
     marketplace: "NFT Marketplace",
     create: "Create NFT",
     orders: "My Orders",
