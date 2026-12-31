@@ -733,6 +733,72 @@
         .nx-grid { grid-template-columns: 1fr; }
         .nx-auth-card { padding: 23px 18px; }
       }
+          /* ---------- Hero balance card ---------- */
+    .nx-hero {
+      background: linear-gradient(135deg, #1a2233 0%, #0f172a 60%, #1a1508 100%);
+      border: 1px solid #2a3446;
+      border-radius: 18px;
+      padding: 20px;
+      position: relative;
+      overflow: hidden;
+    }
+    .nx-hero::after {
+      content: "";
+      position: absolute;
+      right: -40px; top: -40px;
+      width: 140px; height: 140px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(245,179,1,0.25), transparent 70%);
+    }
+    .nx-hero-label { font-size: 13px; color: #94a3b8; letter-spacing: .3px; }
+    .nx-hero-value { font-size: 34px; font-weight: 800; color: #f5b301; margin-top: 6px; line-height: 1.1; }
+    .nx-hero-sub { font-size: 13px; color: #94a3b8; margin-top: 10px; display: flex; gap: 18px; flex-wrap: wrap; }
+    .nx-hero-sub strong { color: #e2e8f0; }
+
+    /* ---------- Quick action buttons ---------- */
+    .nx-quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+    .nx-quick-btn {
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 16px 12px; border-radius: 14px; font-weight: 700; font-size: 15px;
+      border: 1px solid #2a3446; background: #0f172a; color: #e2e8f0; cursor: pointer;
+    }
+    .nx-quick-btn.primary {
+      background: linear-gradient(135deg, #f5b301, #d99a00);
+      color: #0b1220; border-color: transparent;
+    }
+
+    /* ---------- Menu grid ---------- */
+    .nx-menu-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .nx-menu-card {
+      text-align: left; padding: 16px; border-radius: 16px;
+      border: 1px solid #1e293b; background: linear-gradient(180deg, #0f172a, #0b1220);
+      color: inherit; cursor: pointer; width: 100%;
+    }
+    .nx-menu-icon { font-size: 22px; }
+    .nx-menu-title { font-weight: 700; margin-top: 8px; font-size: 15px; }
+    .nx-menu-desc { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+
+    /* ---------- Bottom nav (mobile) ---------- */
+    .nx-bottom-nav { display: none; }
+    @media (max-width: 900px) {
+      .nx-bottom-nav {
+        display: flex;
+        position: fixed;
+        left: 0; right: 0; bottom: 0;
+        background: #0b1220;
+        border-top: 1px solid #1e293b;
+        padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+        z-index: 50;
+      }
+      .nx-bottom-item {
+        flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px;
+        background: none; border: none; color: #64748b; font-size: 11px; padding: 6px 0; cursor: pointer;
+      }
+      .nx-bottom-icon { font-size: 18px; }
+      .nx-bottom-item.active { color: #f5b301; }
+      .nx-main { padding-bottom: 72px; }
+    }
+
     `;
 
     document.head.appendChild(style);
@@ -955,6 +1021,46 @@
     `;
   }
 
+  function bottomNavHTML() {
+    const page = state.currentPage;
+    const items = [
+      ["dashboard", "▦", "Home"],
+      ["wallet", "◈", "Wallet"],
+      ["marketplace", "◇", "Market"],
+      ["transactions", "⇄", "Reports"],
+      ["profile", "◎", "Profile"]
+    ];
+    return `
+      <nav class="nx-bottom-nav">
+        ${items.map(([p, icon, label]) => `
+          <button class="nx-bottom-item ${page === p ? "active" : ""}" data-page="${p}">
+            <span class="nx-bottom-icon">${icon}</span>
+            <span>${label}</span>
+          </button>
+        `).join("")}
+      </nav>
+    `;
+  }
+  function bottomNavHTML() {
+    const page = state.currentPage;
+    const items = [
+      ["dashboard", "▦", "Home"],
+      ["wallet", "◈", "Wallet"],
+      ["marketplace", "◇", "Market"],
+      ["transactions", "⇄", "Reports"],
+      ["profile", "◎", "Profile"]
+    ];
+    return `
+      <nav class="nx-bottom-nav">
+        ${items.map(([p, icon, label]) => `
+          <button class="nx-bottom-item ${page === p ? "active" : ""}" data-page="${p}">
+            <span class="nx-bottom-icon">${icon}</span>
+            <span>${label}</span>
+          </button>
+        `).join("")}
+      </nav>
+    `;
+  }
 
   function appShell(content) {
     const title = PAGE_TITLES[state.currentPage] || "NFT Nexus";
@@ -977,6 +1083,7 @@
           </header>
           <div class="nx-content">${content}</div>
         </main>
+          ${bottomNavHTML()}
       </div>
     `;
   }
