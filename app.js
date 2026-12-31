@@ -1005,7 +1005,7 @@
       </button>
     `;
   }
-  function sidebarHTML() {
+   function sidebarHTML() {
     const user = state.user || {};
     const displayName = user.name || user.full_name || "Member";
 
@@ -1013,15 +1013,6 @@
       <div class="nx-overlay ${state.sidebarOpen ? "visible" : ""}" data-action="close-sidebar"></div>
       <aside class="nx-sidebar ${state.sidebarOpen ? "open" : ""}">
         ${brandHTML()}
-
-        <div>
-          <div class="nx-nav-label">Main Menu</div>
-          <nav class="nx-nav">
-            ${navButton("dashboard", "Dashboard", "▦")}
-            ${navButton("wallet", "My Wallet", "◈")}
-            ${navButton("profile", "My Profile", "◎")}
-          </nav>
-        </div>
 
         ${isAdmin() ? `
           <div>
@@ -1062,6 +1053,7 @@
       </aside>
     `;
   }
+
 
   function bottomNavHTML() {
     const page = state.currentPage;
