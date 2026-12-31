@@ -119,6 +119,9 @@
     home: "Overview",
     login: "Login",
     register: "Create Account",
+         forgot: "Forgot Password",
+    reset: "Reset Password",
+
     dashboard: "Dashboard",
     wallet: "My Wallet",
     deposit: "Deposit",
@@ -981,6 +984,49 @@
   /* ==========================================================
      AUTH PAGES
      ========================================================== */
+  function renderForgot() {
+    return `
+      <div class="nx-auth-page">
+        <div class="nx-auth-card">
+          ${brandHTML()}
+          <h1>Forgot Password</h1>
+          <p>Enter your email and we will send you a reset link.</p>
+          <form data-form="forgot-password">
+            ${field("Email Address", "email", "email", "Enter your email")}
+            <button class="nx-btn nx-btn-primary" type="submit" style="width:100%">
+              Send Reset Link
+            </button>
+          </form>
+          <div style="text-align:center;margin-top:20px" class="nx-small nx-muted">
+            Remembered it?
+            <a href="#login" data-page="login" class="nx-gold">Back to Login</a>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderReset() {
+    return `
+      <div class="nx-auth-page">
+        <div class="nx-auth-card">
+          ${brandHTML()}
+          <h1>Reset Password</h1>
+          <p>Choose a new password for your account.</p>
+          <form data-form="reset-password">
+            ${field("New Password", "password", "password", "At least 8 characters")}
+            ${field("Confirm Password", "confirm_password", "password", "Repeat your password")}
+            <button class="nx-btn nx-btn-primary" type="submit" style="width:100%">
+              Update Password
+            </button>
+          </form>
+          <div style="text-align:center;margin-top:20px" class="nx-small nx-muted">
+            <a href="#login" data-page="login" class="nx-gold">Back to Login</a>
+          </div>
+        </div>
+      </div>
+    `;
+  }
 
   function renderLogin() {
     return `
@@ -1012,6 +1058,10 @@
               Login to Account
             </button>
           </form>
+                    <div style="text-align:center;margin-top:12px" class="nx-small">
+            <a href="#forgot" data-page="forgot" class="nx-gold">Forgot password?</a>
+          </div>
+
           <div style="text-align:center;margin-top:20px" class="nx-small nx-muted">
             Don't have an account?
             <a href="#register" data-page="register" class="nx-gold">Create Account</a>
@@ -3597,6 +3647,9 @@
       case "home": return renderHome();
       case "login": return renderLogin();
       case "register": return renderRegister();
+                case "forgot": return renderForgot();
+      case "reset": return renderReset();
+
       case "dashboard": return renderDashboard();
       case "wallet": return renderWallet();
       case "deposit": return renderDeposit();
@@ -3667,7 +3720,8 @@
       return;
     }
 
-    if (!isLoggedIn() && state.currentPage !== "home") {
+    if (!isLoggedIn() && !["home", "forgot", "reset"].includes(state.currentPage)) {
+
       state.currentPage = "login";
       app.innerHTML = renderLogin();
       return;
@@ -4036,6 +4090,35 @@
         case "register":
           await registerUser(values);
           return;
+        case "forgot-password": {
+          const email = String(values.email || "").trim();
+
+          if (!email) throw new Error("Email is required.");
+
+          const result = await apiPost("/auth/forgot-password", { email });
+
+          showToast(result.message || "If that email is registered, a reset link has been sent.", "success");
+          navigate("login");
+          return;
+        }
+
+        case "reset-password": {
+          const password = String(values.password || "");
+          const confirm = String(values.confirm_password || "");
+
+          if (password.length < 8) throw new Error("Password must be at least 8 characters.");
+          if (password !== confirm) throw new Error("Passwords do not match.");
+
+          const token = new URLSearchParams(location.hash.split("?")[1] || "").get("token") || "";
+
+          if (!token) throw new Error("Reset token is missing.");
+
+          const result = await apiPost("/auth/reset-password", { token, password });
+
+          showToast(result.message || "Password updated. You can now log in.", "success");
+          navigate("login");
+          return;
+        }
 
         case "deposit": {
           if (!requireLogin()) return;
