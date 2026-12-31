@@ -4547,6 +4547,14 @@
       showToast(error.message, "danger");
     }
   });
+  /* ---------- boot from URL hash on first load ---------- */
+  (function bootFromHash() {
+    const { page } = parseHash();
+    if (location.hash) state.currentPage = page;
+    renderApp();
+  })();
+
+})();
 
 })();
 
