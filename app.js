@@ -1006,6 +1006,8 @@
     `;
   }
    function sidebarHTML() {
+    if (!isAdmin()) return "";
+
     const user = state.user || {};
     const displayName = user.name || user.full_name || "Member";
 
@@ -1014,30 +1016,28 @@
       <aside class="nx-sidebar ${state.sidebarOpen ? "open" : ""}">
         ${brandHTML()}
 
-        ${isAdmin() ? `
-          <div>
-            <div class="nx-nav-label">Administration</div>
-            <nav class="nx-nav">
-              ${navButton("admin", "Admin Dashboard", "▣")}
-              ${navButton("adminRequests", "Pending Requests", "!")}
-              ${navButton("adminDeposits", "Manage Deposits", "＋")}
-              ${navButton("adminWithdrawals", "Manage Withdrawals", "↗")}
-              ${navButton("adminUsers", "Manage Users", "♙")}
-              ${navButton("adminOrders", "Manage Orders", "▤")}
-              ${navButton("adminNFTs", "Manage NFTs", "◇")}
-              ${navButton("adminTreasury", "Treasury", "◈")}
-              ${navButton("adminNetworks", "Deposit Networks", "◉")}
-              ${navButton("adminCampaigns", "Referral Campaign", "◆")}
-              ${navButton("adminDailyClaims", "Daily Claims", "◐")}
-              ${navButton("adminBlindBoxes", "Blind Boxes", "◇")}
-              ${navButton("adminPromotions", "Promotions", "▤")}
-              ${navButton("adminReferrals", "Referral Approvals", "♧")}
-              ${navButton("adminMembership", "Membership Levels", "★")}
-              ${navButton("adminBanners", "Banners", "▣")}
-              ${navButton("adminSettings", "Settings", "⚙")}
-            </nav>
-          </div>
-        ` : ""}
+        <div>
+          <div class="nx-nav-label">Administration</div>
+          <nav class="nx-nav">
+            ${navButton("admin", "Admin Dashboard", "▣")}
+            ${navButton("adminRequests", "Pending Requests", "!")}
+            ${navButton("adminDeposits", "Manage Deposits", "＋")}
+            ${navButton("adminWithdrawals", "Manage Withdrawals", "↗")}
+            ${navButton("adminUsers", "Manage Users", "♙")}
+            ${navButton("adminOrders", "Manage Orders", "▤")}
+            ${navButton("adminNFTs", "Manage NFTs", "◇")}
+            ${navButton("adminTreasury", "Treasury", "◈")}
+            ${navButton("adminNetworks", "Deposit Networks", "◉")}
+            ${navButton("adminCampaigns", "Referral Campaign", "◆")}
+            ${navButton("adminDailyClaims", "Daily Claims", "◐")}
+            ${navButton("adminBlindBoxes", "Blind Boxes", "◇")}
+            ${navButton("adminPromotions", "Promotions", "▤")}
+            ${navButton("adminReferrals", "Referral Approvals", "♧")}
+            ${navButton("adminMembership", "Membership Levels", "★")}
+            ${navButton("adminBanners", "Banners", "▣")}
+            ${navButton("adminSettings", "Settings", "⚙")}
+          </nav>
+        </div>
 
         <div class="nx-sidebar-bottom">
           <div class="nx-user-chip" style="padding:8px 9px 14px">
@@ -1105,15 +1105,17 @@
         <main class="nx-main">
           <header class="nx-topbar">
             <div class="nx-topbar-left">
-              <button class="nx-mobile-menu" type="button" data-action="toggle-sidebar">☰</button>
+                      ${isAdmin() ? `<button class="nx-mobile-menu" type="button" data-action="toggle-sidebar">☰</button>` : ""}
+
               <h1 class="nx-page-title">${escapeHTML(title)}</h1>
             </div>
-            <div class="nx-topbar-right">
+                       <div class="nx-topbar-right">
               <div class="nx-user-chip">
-                <div class="nx-avatar">${escapeHTML((state.user?.name || "U").charAt(0).toUpperCase())}</div>
+                ${logoSmallHTML()}
                 <span class="nx-user-name">${escapeHTML(state.user?.name || state.user?.email || "Member")}</span>
               </div>
             </div>
+
           </header>
           <div class="nx-content">${content}</div>
         </main>
@@ -1242,6 +1244,30 @@
           </div>
         </div>
       </div>
+    `;
+  }
+  function logoSmallHTML() {
+    return `
+      <svg width="34" height="34" viewBox="0 0 120 120" aria-hidden="true">
+        <defs>
+          <linearGradient id="g5s" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#FFF0B8"/>
+            <stop offset="45%" stop-color="#F5C542"/>
+            <stop offset="100%" stop-color="#B87E22"/>
+          </linearGradient>
+          <radialGradient id="c5s" cx="50%" cy="30%" r="80%">
+            <stop offset="0%" stop-color="#141E33"/>
+            <stop offset="60%" stop-color="#0A1018"/>
+            <stop offset="100%" stop-color="#04070B"/>
+          </radialGradient>
+        </defs>
+        <circle cx="60" cy="60" r="58" fill="url(#c5s)"/>
+        <circle cx="60" cy="60" r="58" fill="none" stroke="url(#g5s)" stroke-width="3"/>
+        <circle cx="60" cy="60" r="36" fill="none" stroke="#22D3EE" stroke-width="2" opacity="0.85"/>
+        <g transform="rotate(18 60 60)">
+          <path d="M 46,76 L 46,44 L 55,44 L 66,66 L 66,44 L 74,44 L 74,76 L 65,76 L 54,54 L 54,76 Z" fill="url(#g5s)"/>
+        </g>
+      </svg>
     `;
   }
 
