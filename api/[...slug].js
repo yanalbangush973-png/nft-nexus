@@ -273,6 +273,129 @@ function verifyPassword(password, storedHash) {
     });
   });
 }
+/* ============================================================
+   PASSWORD RESET
+   ============================================================ */
+
+app.post(
+  "/api/auth/forgot-password",
+  asyncHandler(async (req, res) => {
+    const email = cleanText(req.body.email, 200).toLowerCase();
+
+    if (!email) {
+      return res.status(400).json({ success: false, message: "Email is required." });
+    }
+
+    const found = await pool.query(
+      `SELECT id, name, email FROM nx_users WHERE LOWER(email) = $1 LIMIT 1`,
+      [email]
+    );
+
+    if (!found.rows.length) {
+      return res.json({
+        success: true,
+        message: "If that email is registered, a reset link has been sent."
+      });
+    }
+
+    const user = found.rows[0];
+    const token = crypto.randomBytes(32).toString("hex");
+
+    await pool.query(
+      `UPDATE nx_users
+          SET reset_token = $2,
+              reset_expires = NOW() + INTERVAL '30 minutes'
+        WHERE id = $1`,
+      [user.id, token]
+    );
+
+    const origin = process.env.APP_URL || `${req.protocol}://${req.get("host")}`;
+    const link = `${origin}/#reset?token=${token}`;
+
+    const apiKey = process.env.RESEND_API_KEY;
+    const from = process.env.MAIL_FROM || "NFT Nexus <onboarding@resend.dev>";
+
+    if (!apiKey) {
+      return res.status(500).json({ success: false, message: "Email service is not configured." });
+    }
+
+    const mail = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        from,
+        to: [user.email],
+        subject: "Reset your NFT Nexus password",
+        html: `
+          <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto">
+            <h2>Reset your password</h2>
+            <p>Hi ${user.name || "there"},</p>
+            <p>Click the button below to set a new password. This link expires in 30 minutes.</p>
+            <p style="margin:24px 0">
+              <a href="${link}" style="background:#f5b301;color:#0b1220;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold">Reset Password</a>
+            </p>
+            <p style="color:#64748b;font-size:13px">If you did not request this, you can ignore this email.</p>
+          </div>
+        `
+      })
+    });
+
+    if (!mail.ok) {
+      const err = await mail.text();
+      console.error("Resend error:", err);
+      return res.status(500).json({ success: false, message: "Could not send the reset email. Try again shortly." });
+    }
+
+    return res.json({
+      success: true,
+      message: "If that email is registered, a reset link has been sent."
+    });
+  })
+);
+
+app.post(
+  "/api/auth/reset-password",
+  asyncHandler(async (req, res) => {
+    const token = cleanText(req.body.token, 200);
+    const password = String(req.body.password || "");
+
+    if (!token) {
+      return res.status(400).json({ success: false, message: "Reset token is required." });
+    }
+
+    if (password.length < 8) {
+      return res.status(400).json({ success: false, message: "Password must be at least 8 characters." });
+    }
+
+    const found = await pool.query(
+      `SELECT id FROM nx_users
+        WHERE reset_token = $1
+          AND reset_expires > NOW()
+        LIMIT 1`,
+      [token]
+    );
+
+    if (!found.rows.length) {
+      return res.status(400).json({ success: false, message: "This reset link is invalid or has expired." });
+    }
+
+    const passwordHash = await hashPassword(password);
+
+    await pool.query(
+      `UPDATE nx_users
+          SET password_hash = $2,
+              reset_token = NULL,
+              reset_expires = NULL
+        WHERE id = $1`,
+      [found.rows[0].id, passwordHash]
+    );
+
+    return res.json({ success: true, message: "Password updated. You can now log in." });
+  })
+);
 
 /* ============================================================
    SESSION TOKEN
