@@ -23,6 +23,8 @@
 const express = require("express");
 const { Pool } = require("pg");
 const crypto = require("crypto");
+const nodemailer = require("nodemailer");
+
 const { verifyDeposit } = require("../nx-chains");
 const path = require("path");
 require("dotenv").config();
