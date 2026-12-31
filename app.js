@@ -2145,7 +2145,8 @@
         shortDate(item.created_at)
       ])
     );
-     
+         console.log("CAMPAIGN DATA:", campaignData);
+
     const campaign = campaignData.campaign;
     const campaignTiers = campaignData.tiers || [];
     const campaignTotals = campaignData.totals || {};
