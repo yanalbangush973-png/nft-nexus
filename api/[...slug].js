@@ -346,12 +346,6 @@ app.post(
       return res.status(500).json({ success: false, message: "Could not send the reset email. Try again shortly." });
     }
 
-    if (!mail.ok) {
-      const err = await mail.text();
-      console.error("Resend error:", err);
-      return res.status(500).json({ success: false, message: "Could not send the reset email. Try again shortly." });
-    }
-
     return res.json({
       success: true,
       message: "If that email is registered, a reset link has been sent."
