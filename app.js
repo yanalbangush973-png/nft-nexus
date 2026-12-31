@@ -4547,12 +4547,21 @@
       showToast(error.message, "danger");
     }
   });
-  /* ---------- boot from URL hash on first load ---------- */
-  (function bootFromHash() {
+   /* ---------- boot from URL hash on first load ---------- */
+  window.addEventListener("load", () => {
     const { page } = parseHash();
-    if (location.hash) state.currentPage = page;
-    renderApp();
-  })();
+    if (location.hash && ["reset", "forgot"].includes(page)) {
+      state.currentPage = page;
+      renderApp();
+      setTimeout(() => {
+        if (state.currentPage !== page) {
+          state.currentPage = page;
+          renderApp();
+        }
+      }, 800);
+    }
+  });
+
 
 })();
 
