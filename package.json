@@ -2,8 +2,7 @@
   "dependencies": {
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
-    "pg": "^8.23.1"
-        "nodemailer": "^6.9.16"
-
+    "pg": "^8.23.1",
+    "nodemailer": "^6.9.16"
   }
 }
