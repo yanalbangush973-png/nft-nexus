@@ -798,6 +798,48 @@
       .nx-bottom-item.active { color: #f5b301; }
       .nx-main { padding-bottom: 72px; }
     }
+    /* ---------- Sidebar polish ---------- */
+    .nx-sidebar {
+      background: linear-gradient(180deg, #0b1220, #0f172a);
+      border-right: 1px solid #1e293b;
+    }
+    .nx-sidebar nav button {
+      border-radius: 12px;
+      padding: 12px 14px;
+      transition: background .15s ease, color .15s ease;
+    }
+    .nx-sidebar nav button:hover {
+      background: rgba(245,179,1,0.08);
+    }
+    .nx-sidebar nav button.active {
+      background: linear-gradient(90deg, rgba(245,179,1,0.18), rgba(245,179,1,0.03));
+      color: #f5b301;
+      box-shadow: inset 3px 0 0 #f5b301;
+    }
+
+    /* ---------- Avatar ---------- */
+    .nx-avatar {
+      background: linear-gradient(135deg, #f5b301, #b8860b) !important;
+      color: #0b1220 !important;
+      font-weight: 800;
+      box-shadow: 0 0 0 2px rgba(245,179,1,0.22);
+    }
+
+    /* ---------- Sidebar bottom user chip ---------- */
+    .nx-sidebar-bottom {
+      border-top: 1px solid #1e293b;
+      padding-top: 12px;
+    }
+    .nx-sidebar-bottom .nx-user-chip {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid #1e293b;
+      border-radius: 14px;
+      padding: 10px 12px !important;
+    }
+    .nx-sidebar-bottom .nx-small {
+      color: #94a3b8;
+      text-transform: capitalize;
+    }
 
     `;
 
