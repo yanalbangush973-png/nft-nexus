@@ -1441,7 +1441,7 @@
     `;
   }
 
-  async function renderWallet() {
+   async function renderWallet() {
     const result = await apiGet("/wallet");
     const wallet = result.wallet || {};
 
@@ -1468,31 +1468,31 @@
     ]));
 
     return `
-      ${pageHeading("My Wallet", "Your coin balance and account totals.")}
+      ${pageHeading("My Wallet", "Your balance, deposits and withdrawals.")}
 
-      <div class="nx-grid">
-        ${statCard("Total Balance", money(wallet.total_balance), "Available + locked", "◆")}
-        ${statCard("Available Balance", money(wallet.available_balance), "Available to spend", "◈")}
-        ${statCard("Locked Balance", money(wallet.locked_balance), "Currently locked", "🔒")}
-        ${statCard("Total Earned", money(wallet.total_earning), "Lifetime earnings", "✦")}
-      </div>
-
-      <div class="nx-grid" style="margin-top:17px">
-        ${statCard("Total Deposited", money(wallet.total_deposit), "Approved deposits (coins)", "＋")}
-        ${statCard("Total Withdrawn", money(wallet.total_withdrawal), "Completed withdrawals", "↗")}
-      </div>
-
-      <div class="nx-card" style="margin-top:18px">
-        ${pageHeading("Wallet Actions")}
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button class="nx-btn nx-btn-primary" data-page="deposit">Request Deposit</button>
-          <button class="nx-btn nx-btn-secondary" data-page="withdraw">Request Withdrawal</button>
-          <button class="nx-btn nx-btn-secondary" data-page="transactions">View Transactions</button>
+      <div class="nx-hero">
+        <div class="nx-hero-label">Total Balance</div>
+        <div class="nx-hero-value">${money(wallet.total_balance)}</div>
+        <div class="nx-hero-sub">
+          <span>Available: <strong>${money(wallet.available_balance)}</strong></span>
+          <span>Locked: <strong>${money(wallet.locked_balance)}</strong></span>
         </div>
       </div>
 
-      <div class="nx-card" style="margin-top:18px">
-        ${pageHeading("Deposit History")}
+      <div class="nx-quick-grid">
+        <button class="nx-quick-btn primary" data-page="deposit">＋ Deposit</button>
+        <button class="nx-quick-btn" data-page="withdraw">↗ Withdraw</button>
+      </div>
+
+      <div class="nx-grid" style="margin-top:17px">
+        ${statCard("Total Deposited", money(wallet.total_deposit), "Approved deposits", "＋")}
+        ${statCard("Total Withdrawn", money(wallet.total_withdrawal), "Completed withdrawals", "↗")}
+        ${statCard("Total Earned", money(wallet.total_earning), "Lifetime earnings", "✦")}
+      </div>
+
+      <div class="nx-card" style="margin-top:17px">
+        ${pageHeading("Deposit History", "Your last 5 deposits.",
+          `<button class="nx-btn nx-btn-secondary" data-page="deposits">View All</button>`)}
         ${deposits.length ? tableHTML(
           ["ID", "Amount", "Network", "Status", "Date"],
           depRows,
@@ -1500,8 +1500,9 @@
         ) : emptyState("No deposits yet.")}
       </div>
 
-      <div class="nx-card" style="margin-top:18px">
-        ${pageHeading("Withdrawal History")}
+      <div class="nx-card" style="margin-top:17px">
+        ${pageHeading("Withdrawal History", "Your last 5 withdrawals.",
+          `<button class="nx-btn nx-btn-secondary" data-page="withdrawals">View All</button>`)}
         ${withdrawals.length ? tableHTML(
           ["ID", "Amount", "Address", "Status", "Date"],
           wdRows,
@@ -1510,6 +1511,7 @@
       </div>
     `;
   }
+
 
   /* ==========================================================
      DEPOSITS
