@@ -3731,10 +3731,11 @@
       try {
         await refreshCurrentUser();
       } catch (error) {
-        if (!error.isNetworkError) {
+              if (!error.isNetworkError && !["reset", "forgot"].includes(state.currentPage)) {
           app.innerHTML = renderLogin();
           return;
         }
+
       }
     }
 
