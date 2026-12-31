@@ -312,22 +312,22 @@ app.post(
     const origin = process.env.APP_URL || `${req.protocol}://${req.get("host")}`;
     const link = `${origin}/#reset?token=${token}`;
 
-    const apiKey = process.env.RESEND_API_KEY;
-    const from = process.env.MAIL_FROM || "NFT Nexus <onboarding@resend.dev>";
+      const gmailUser = process.env.GMAIL_USER;
+    const gmailPass = process.env.GMAIL_APP_PASSWORD;
 
-    if (!apiKey) {
+    if (!gmailUser || !gmailPass) {
       return res.status(500).json({ success: false, message: "Email service is not configured." });
     }
 
-    const mail = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        from,
-        to: [user.email],
+    const transporter = nodemailer.createTransport({
+      service: "gmail",
+      auth: { user: gmailUser, pass: gmailPass }
+    });
+
+    try {
+      await transporter.sendMail({
+        from: `"NFT Nexus" <${gmailUser}>`,
+        to: user.email,
         subject: "Reset your NFT Nexus password",
         html: `
           <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto">
@@ -340,8 +340,11 @@ app.post(
             <p style="color:#64748b;font-size:13px">If you did not request this, you can ignore this email.</p>
           </div>
         `
-      })
-    });
+      });
+    } catch (err) {
+      console.error("Mail error:", err.message);
+      return res.status(500).json({ success: false, message: "Could not send the reset email. Try again shortly." });
+    }
 
     if (!mail.ok) {
       const err = await mail.text();
