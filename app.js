@@ -1303,39 +1303,58 @@
      ========================================================== */
   function menuCard(page, icon, title, desc) {
     return `
-      <button data-page="${page}" style="text-align:left;padding:14px;border:1px solid #1e293b;border-radius:12px;background:#0f172a;color:inherit;cursor:pointer;width:100%">
-        <div style="font-size:22px">${icon}</div>
-        <div style="font-weight:600;margin-top:6px">${title}</div>
-        <div class="nx-muted nx-small" style="margin-top:2px">${desc}</div>
+      <button class="nx-menu-card" data-page="${page}">
+        <div class="nx-menu-icon">${icon}</div>
+        <div class="nx-menu-title">${title}</div>
+        <div class="nx-menu-desc">${desc}</div>
       </button>
     `;
   }
 
   async function renderDashboard() {
-    return `
-      ${pageHeading(`Welcome, ${state.user?.name || "Member"}`,
-        "Choose a section to continue.")}
+    let data;
 
-      <div class="nx-card" style="margin-top:20px">
+    try {
+      data = await apiGet("/dashboard");
+    } catch (error) {
+      return `
+        <div class="nx-card">
+          ${pageHeading("Dashboard")}
+          ${emptyState(error.message, "⚠")}
+          <button class="nx-btn nx-btn-secondary" data-action="reload-page">Try Again</button>
+        </div>
+      `;
+    }
+
+    const wallet = data.wallet || {};
+
+    return `
+      ${pageHeading(`Welcome, ${state.user?.name || "Member"}`, "Here is your account overview.")}
+
+      <div class="nx-hero">
+        <div class="nx-hero-label">Total Balance</div>
+        <div class="nx-hero-value">${money(wallet.total_balance)}</div>
+        <div class="nx-hero-sub">
+          <span>Available: <strong>${money(wallet.available_balance)}</strong></span>
+          <span>Locked: <strong>${money(wallet.locked_balance)}</strong></span>
+        </div>
+      </div>
+
+      <div class="nx-quick-grid">
+        <button class="nx-quick-btn primary" data-page="deposit">＋ Deposit</button>
+        <button class="nx-quick-btn" data-page="withdraw">↗ Withdraw</button>
+      </div>
+
+      <div class="nx-card" style="margin-top:17px">
         ${pageHeading("Menu")}
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
-          ${menuCard("wallet", "◈", "Wallet", "Balance, deposit and withdraw")}
+        <div class="nx-menu-grid">
+          ${menuCard("wallet", "◈", "Wallet", "Balance and history")}
           ${menuCard("marketplace", "◇", "Marketplace", "Buy and sell NFTs")}
           ${menuCard("orders", "▤", "My Assets", "Your NFTs and orders")}
           ${menuCard("transactions", "⇄", "Reports", "Income and history")}
           ${menuCard("referrals", "♧", "Referrals", "Invite and earn")}
           ${menuCard("profile", "◎", "Profile", "Account settings")}
         </div>
-      </div>
-
-      <div class="nx-card" style="margin-top:17px">
-        ${pageHeading("Account Status")}
-        <p class="nx-muted nx-small">Account: ${badge(state.user?.status || "active")}</p>
-        <p class="nx-muted nx-small">
-          Referral Code:
-          <strong class="nx-gold">${escapeHTML(state.user?.referral_code || "—")}</strong>
-        </p>
-        <p class="nx-muted nx-small">Registered: ${shortDate(state.user?.created_at)}</p>
       </div>
     `;
   }
