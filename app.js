@@ -991,7 +991,17 @@
           <p>Login to access your NFT Nexus account.</p>
           <form data-form="login">
             ${field("Email Address", "email", "email", "Enter your email")}
-            ${field("Password", "password", "password", "Enter your password")}
+                   <div class="nx-field">
+              <label class="nx-label">Password</label>
+              <div style="position:relative">
+                <input class="nx-input" id="login-password" name="password" type="password"
+                  placeholder="Enter your password" autocomplete="current-password"
+                  style="padding-right:44px">
+                <button type="button" data-action="toggle-password" data-target="login-password"
+                  style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;color:#94a3b8;cursor:pointer;font-size:16px">👁</button>
+              </div>
+            </div>
+
             <button class="nx-btn nx-btn-primary" type="submit" style="width:100%">
               Login to Account
             </button>
@@ -3757,6 +3767,14 @@
       case "copy-text":
         await copyText(element.dataset.copy || "");
         return;
+      case "toggle-password": {
+        const targetId = element.dataset.target;
+        const input = document.getElementById(targetId);
+        if (!input) return;
+        input.type = input.type === "password" ? "text" : "password";
+        element.textContent = input.type === "password" ? "👁" : "🙈";
+        return;
+      }
 
       case "copy-referral": {
         const referral = await apiGet("/referrals");
