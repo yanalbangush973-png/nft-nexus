@@ -846,6 +846,12 @@
       .nx-content { padding-top: 0; }
     }
 
+    /* ---------- Compact mobile spacing ---------- */
+    @media (max-width: 900px) {
+      .nx-content { padding: 0 12px 84px; }
+      .nx-card { padding: 14px; }
+    }
+
     `;
 
     document.head.appendChild(style);
@@ -1298,7 +1304,6 @@
       </div>
     `;
   }
-
   async function renderHome() {
     const banners = await fetchBanners();
 
@@ -1310,20 +1315,17 @@
     const campaignTotals = campaignData.totals || {};
 
     const campaignCard = campaign ? `
-      <div class="nx-card" style="margin-top:20px">
+      <div class="nx-card" style="margin-top:14px">
         ${pageHeading("🎯 Special Campaign", "Referral activation rewards.")}
 
-        <div class="nx-muted nx-small" style="margin-bottom:14px">
+        <div class="nx-muted nx-small" style="margin-bottom:10px">
           ${shortDate(campaign.starts_at)} → ${shortDate(campaign.ends_at)}
         </div>
 
         <div class="nx-table-wrap">
           <table class="nx-table">
             <thead>
-              <tr>
-                <th>Your referral's first deposit</th>
-                <th>You earn</th>
-              </tr>
+              <tr><th>Referral's first deposit</th><th>You earn</th></tr>
             </thead>
             <tbody>
               ${campaignTiers.map(t => `
@@ -1336,50 +1338,56 @@
           </table>
         </div>
 
-        <div class="nx-grid" style="margin-top:16px">
+        <div class="nx-grid" style="margin-top:12px">
           ${statCard("Pending", money(campaignTotals.pending), "Awaiting approval", "⏳")}
           ${statCard("Paid", money(campaignTotals.paid), "Credited to wallet", "✓")}
         </div>
       </div>
     ` : "";
 
+    const features = [
+      ["◇", "Marketplace", "Explore NFT listings"],
+      ["◈", "Wallet", "Balance and history"],
+      ["♧", "Referrals", "Invite and earn"],
+      ["★", "Membership", "Unlock higher rewards"]
+    ];
+
     return `
-      <div class="nx-card" style="
-        padding:clamp(25px,5vw,65px);
-        background:
-          radial-gradient(ellipse at 85% 15%,rgba(231,184,75,.15),transparent 45%),
-          linear-gradient(135deg,#111b2b,#10141e);">
+      <div class="nx-card" style="padding:22px 18px;background:radial-gradient(ellipse at 85% 15%,rgba(231,184,75,.15),transparent 45%),linear-gradient(135deg,#111b2b,#10141e)">
         <div class="nx-gold nx-small nx-bold" style="letter-spacing:2px">
           DIGITAL ASSET MARKETPLACE
         </div>
-        <h1 style="font-size:clamp(32px,5vw,55px);line-height:1.12;max-width:720px;margin:17px 0">
+        <h1 style="font-size:26px;line-height:1.2;margin:10px 0 8px">
           Welcome to <span class="nx-gold">NFT Nexus</span>
         </h1>
-        <p class="nx-muted" style="max-width:650px;line-height:1.9">
-          Explore digital collectibles, create NFT listings and manage your
-          account through the NFT Nexus platform.
+        <p class="nx-muted nx-small" style="line-height:1.7;margin:0">
+          Explore digital collectibles, create NFT listings and manage your account.
         </p>
-        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:27px">
-          <button class="nx-btn nx-btn-primary" data-page="marketplace">Explore Marketplace</button>
-          <button class="nx-btn nx-btn-secondary" data-page="register">Create Account</button>
-          <button class="nx-btn nx-btn-secondary" data-page="login">Login</button>
+
+        <div style="display:flex;gap:10px;margin-top:16px">
+          <button class="nx-btn nx-btn-primary" data-page="marketplace" style="flex:1">Explore</button>
+          <button class="nx-btn nx-btn-secondary" data-page="register" style="flex:1">Create Account</button>
         </div>
+        <button class="nx-btn nx-btn-secondary" data-page="login" style="width:100%;margin-top:10px">Login</button>
       </div>
 
       ${campaignCard}
 
       ${banners.length
-        ? `<div style="margin-top:20px">
+        ? `<div style="margin-top:14px">
              <div class="nx-section-head"><h2>Announcements</h2></div>
              ${banners.map(bannerHTML).join("")}
            </div>`
         : ""}
 
-      <div class="nx-grid" style="margin-top:20px">
-        ${statCard("Marketplace", "NFTs", "Explore available listings", "◇")}
-        ${statCard("Wallet", "Coin Balance", "View your account balance", "◆")}
-        ${statCard("Referrals", "Share", "Invite people with your link", "♧")}
-        ${statCard("Membership", "Levels", "Unlock higher rewards", "★")}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px">
+        ${features.map(([icon, title, desc]) => `
+          <div class="nx-card" style="padding:14px;margin:0">
+            <div style="font-size:18px">${icon}</div>
+            <div style="font-weight:700;font-size:14px;margin-top:6px">${title}</div>
+            <div class="nx-muted nx-small" style="font-size:11px;margin-top:2px">${desc}</div>
+          </div>
+        `).join("")}
       </div>
     `;
   }
