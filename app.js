@@ -1107,7 +1107,8 @@
             <div class="nx-topbar-left">
                       ${isAdmin() ? `<button class="nx-mobile-menu" type="button" data-action="toggle-sidebar">☰</button>` : ""}
 
-              <h1 class="nx-page-title">${escapeHTML(title)}</h1>
+                       <h1 class="nx-page-title">${state.currentPage === "dashboard" ? "" : escapeHTML(title)}</h1>
+
             </div>
                        <div class="nx-topbar-right">
               <div class="nx-user-chip">
@@ -1429,8 +1430,7 @@
     const wallet = data.wallet || {};
 
     return `
-      ${pageHeading(`Welcome, ${state.user?.name || "Member"}`, "Here is your account overview.")}
-
+     
       <div class="nx-hero">
         <div class="nx-hero-label">Total Balance</div>
         <div class="nx-hero-value">${money(wallet.total_balance)}</div>
