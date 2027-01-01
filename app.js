@@ -3309,52 +3309,54 @@
 
   async function renderProfile() {
     const user = state.user || {};
+    const name = user.name || user.full_name || "Member";
+    const initial = name.charAt(0).toUpperCase();
 
     return `
-      ${pageHeading("My Profile", "Your registered NFT Nexus account information.")}
-
-      <div class="nx-grid-2">
-        <div class="nx-card">
-          ${pageHeading("Account Details")}
-          <div class="nx-field">
-            <div class="nx-label">Full Name</div>
-            <div class="nx-bold">${escapeHTML(user.name || user.full_name || "—")}</div>
-          </div>
-          <div class="nx-field">
-            <div class="nx-label">Email Address</div>
-            <div class="nx-bold">${escapeHTML(user.email || "—")}</div>
-          </div>
-          <div class="nx-field">
-            <div class="nx-label">Account Role</div>
-            ${badge(user.role || "member")}
-          </div>
-          <div class="nx-field">
-            <div class="nx-label">Account Status</div>
-            ${badge(user.status || "active")}
-          </div>
-          <div class="nx-field">
-            <div class="nx-label">Referral Code</div>
-            <div class="nx-gold nx-bold">${escapeHTML(user.referral_code || "—")}</div>
-          </div>
-          <div class="nx-field">
-            <div class="nx-label">Registration Date</div>
-            <div class="nx-bold">${dateTime(user.created_at)}</div>
-          </div>
+      <div class="nx-card" style="text-align:center;padding:24px">
+        <div class="nx-avatar" style="width:64px;height:64px;font-size:26px;margin:0 auto">${escapeHTML(initial)}</div>
+        <div style="font-weight:800;font-size:18px;margin-top:12px">${escapeHTML(name)}</div>
+        <div class="nx-muted nx-small" style="margin-top:2px">${escapeHTML(user.email || "—")}</div>
+        <div style="margin-top:10px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+          ${badge(user.role || "member")}
+          ${badge(user.status || "active")}
         </div>
+      </div>
 
-        <div class="nx-card">
-          ${pageHeading("Account Security")}
-          <p class="nx-muted nx-small" style="line-height:1.9">
-            Your account is authenticated with your current login session.
-            Keep your password private and never share your login token.
-          </p>
-          <button class="nx-btn nx-btn-secondary" data-action="logout" style="margin-top:15px">
-            Logout from Account
-          </button>
+      <div class="nx-card" style="margin-top:17px">
+        ${pageHeading("Account Details")}
+
+        <div class="nx-field">
+          <div class="nx-label">Full Name</div>
+          <div class="nx-bold">${escapeHTML(name)}</div>
         </div>
+        <div class="nx-field">
+          <div class="nx-label">Email Address</div>
+          <div class="nx-bold">${escapeHTML(user.email || "—")}</div>
+        </div>
+        <div class="nx-field">
+          <div class="nx-label">Referral Code</div>
+          <div class="nx-gold nx-bold">${escapeHTML(user.referral_code || "—")}</div>
+        </div>
+        <div class="nx-field">
+          <div class="nx-label">Member Since</div>
+          <div class="nx-bold">${dateTime(user.created_at)}</div>
+        </div>
+      </div>
+
+      <div class="nx-card" style="margin-top:17px">
+        ${pageHeading("Security")}
+        <p class="nx-muted nx-small" style="line-height:1.8">
+          Your account is protected by your login session. Keep your password private and never share it.
+        </p>
+        <button class="nx-btn nx-btn-secondary" data-action="logout"
+          style="margin-top:16px;width:100%;border-color:#7f1d1d;color:#fca5a5">
+          Logout
+        </button>
       </div>
     `;
   }
+
 
   /* ==========================================================
      ADMIN — DASHBOARD
