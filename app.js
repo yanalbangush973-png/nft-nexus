@@ -840,6 +840,11 @@
       color: #94a3b8;
       text-transform: capitalize;
     }
+    /* ---------- Compact topbar (mobile) ---------- */
+    @media (max-width: 900px) {
+      .nx-topbar { min-height: 52px; margin-bottom: 8px; }
+      .nx-content { padding-top: 0; }
+    }
 
     `;
 
@@ -1110,9 +1115,8 @@
                        <h1 class="nx-page-title">${state.currentPage === "dashboard" ? "" : escapeHTML(title)}</h1>
 
             </div>
-                       <div class="nx-topbar-right">
+                              <div class="nx-topbar-right">
               <div class="nx-user-chip">
-                ${logoSmallHTML()}
                 <span class="nx-user-name">${escapeHTML(state.user?.name || state.user?.email || "Member")}</span>
               </div>
             </div>
