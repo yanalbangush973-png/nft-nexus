@@ -1315,10 +1315,10 @@
     const campaignTotals = campaignData.totals || {};
 
     const campaignCard = campaign ? `
-      <div class="nx-card" style="margin-top:14px">
+      <div class="nx-card" style="margin-top:16px">
         ${pageHeading("🎯 Special Campaign", "Referral activation rewards.")}
 
-        <div class="nx-muted nx-small" style="margin-bottom:10px">
+        <div class="nx-muted nx-small" style="margin-bottom:12px">
           ${shortDate(campaign.starts_at)} → ${shortDate(campaign.ends_at)}
         </div>
 
@@ -1338,7 +1338,7 @@
           </table>
         </div>
 
-        <div class="nx-grid" style="margin-top:12px">
+        <div class="nx-grid" style="margin-top:14px">
           ${statCard("Pending", money(campaignTotals.pending), "Awaiting approval", "⏳")}
           ${statCard("Paid", money(campaignTotals.paid), "Credited to wallet", "✓")}
         </div>
@@ -1353,39 +1353,39 @@
     ];
 
     return `
-      <div class="nx-card" style="padding:22px 18px;background:radial-gradient(ellipse at 85% 15%,rgba(231,184,75,.15),transparent 45%),linear-gradient(135deg,#111b2b,#10141e)">
-        <div class="nx-gold nx-small nx-bold" style="letter-spacing:2px">
+      <div class="nx-card" style="padding:30px 22px;background:radial-gradient(ellipse at 85% 15%,rgba(231,184,75,.15),transparent 45%),linear-gradient(135deg,#111b2b,#10141e)">
+        <div class="nx-gold nx-small nx-bold" style="letter-spacing:2px;font-size:12px">
           DIGITAL ASSET MARKETPLACE
         </div>
-        <h1 style="font-size:26px;line-height:1.2;margin:10px 0 8px">
+        <h1 style="font-size:34px;line-height:1.15;margin:14px 0 12px">
           Welcome to <span class="nx-gold">NFT Nexus</span>
         </h1>
-        <p class="nx-muted nx-small" style="line-height:1.7;margin:0">
+        <p class="nx-muted" style="font-size:15px;line-height:1.8;margin:0">
           Explore digital collectibles, create NFT listings and manage your account.
         </p>
 
-        <div style="display:flex;gap:10px;margin-top:16px">
-          <button class="nx-btn nx-btn-primary" data-page="marketplace" style="flex:1">Explore</button>
-          <button class="nx-btn nx-btn-secondary" data-page="register" style="flex:1">Create Account</button>
+        <div style="display:flex;gap:12px;margin-top:22px">
+          <button class="nx-btn nx-btn-primary" data-page="marketplace" style="flex:1;padding:15px">Explore</button>
+          <button class="nx-btn nx-btn-secondary" data-page="register" style="flex:1;padding:15px">Create Account</button>
         </div>
-        <button class="nx-btn nx-btn-secondary" data-page="login" style="width:100%;margin-top:10px">Login</button>
+        <button class="nx-btn nx-btn-secondary" data-page="login" style="width:100%;margin-top:12px;padding:15px">Login</button>
       </div>
 
       ${campaignCard}
 
       ${banners.length
-        ? `<div style="margin-top:14px">
+        ? `<div style="margin-top:16px">
              <div class="nx-section-head"><h2>Announcements</h2></div>
              ${banners.map(bannerHTML).join("")}
            </div>`
         : ""}
 
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px">
         ${features.map(([icon, title, desc]) => `
-          <div class="nx-card" style="padding:14px;margin:0">
-            <div style="font-size:18px">${icon}</div>
-            <div style="font-weight:700;font-size:14px;margin-top:6px">${title}</div>
-            <div class="nx-muted nx-small" style="font-size:11px;margin-top:2px">${desc}</div>
+          <div class="nx-card" style="padding:20px;margin:0">
+            <div style="font-size:26px">${icon}</div>
+            <div style="font-weight:700;font-size:16px;margin-top:10px">${title}</div>
+            <div class="nx-muted nx-small" style="font-size:13px;margin-top:4px">${desc}</div>
           </div>
         `).join("")}
       </div>
