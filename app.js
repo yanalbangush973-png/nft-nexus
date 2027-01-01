@@ -1059,6 +1059,10 @@
     `;
   }
 
+  function bottomNavHTML() {
+    if (!isLoggedIn()) return "";
+
+    const page = state.currentPage;
 
   function bottomNavHTML() {
     const page = state.currentPage;
@@ -1112,7 +1116,8 @@
             <div class="nx-topbar-left">
                       ${isAdmin() ? `<button class="nx-mobile-menu" type="button" data-action="toggle-sidebar">☰</button>` : ""}
 
-                       <h1 class="nx-page-title">${state.currentPage === "dashboard" ? "" : escapeHTML(title)}</h1>
+                                   <h1 class="nx-page-title">${["dashboard", "login", "register", "forgot", "reset"].includes(state.currentPage) ? "" : escapeHTML(title)}</h1>
+
 
             </div>
                               <div class="nx-topbar-right">
@@ -3984,7 +3989,8 @@
 
     try {
       const content = await renderPageContent();
-           const backBtn = (state.currentPage !== "dashboard" && state.currentPage !== "home")
+            const backBtn = !["dashboard", "home", "login", "register", "forgot", "reset"].includes(state.currentPage)
+
         ? `<button class="nx-btn nx-btn-secondary" data-page="dashboard" style="margin-bottom:14px">← Back to Dashboard</button>`
         : "";
       app.innerHTML = appShell(backBtn + content);
