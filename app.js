@@ -1058,33 +1058,9 @@
       </aside>
     `;
   }
-
   function bottomNavHTML() {
     if (!isLoggedIn()) return "";
 
-    const page = state.currentPage;
-
-  function bottomNavHTML() {
-    const page = state.currentPage;
-    const items = [
-      ["dashboard", "▦", "Home"],
-      ["wallet", "◈", "Wallet"],
-      ["marketplace", "◇", "Market"],
-      ["transactions", "⇄", "Reports"],
-      ["profile", "◎", "Profile"]
-    ];
-    return `
-      <nav class="nx-bottom-nav">
-        ${items.map(([p, icon, label]) => `
-          <button class="nx-bottom-item ${page === p ? "active" : ""}" data-page="${p}">
-            <span class="nx-bottom-icon">${icon}</span>
-            <span>${label}</span>
-          </button>
-        `).join("")}
-      </nav>
-    `;
-  }
-  function bottomNavHTML() {
     const page = state.currentPage;
     const items = [
       ["dashboard", "▦", "Home"],
