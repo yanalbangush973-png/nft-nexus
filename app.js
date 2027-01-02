@@ -1,6 +1,7 @@
 /* ============================================================
    NFT NEXUS — FRONTEND  (matches server.js v1 exactly)
 
+
    Every endpoint in server.js is wired here, with the exact
    response field names the server returns.
 
