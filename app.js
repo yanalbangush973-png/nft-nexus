@@ -851,6 +851,10 @@
       .nx-content { padding: 0 12px 84px; }
       .nx-card { padding: 14px; }
     }
+    @media (max-width: 900px) {
+      .nx-main { padding-bottom: 96px; }
+      .nx-content { padding-bottom: 96px; }
+    }
 
     `;
 
@@ -1733,13 +1737,7 @@
 
     return `
       ${pageHeading("Deposit", "Send USDT from any exchange or wallet, then paste your transaction hash.")}
-
-      <div class="nx-card">
-        <div class="nx-label" style="margin-bottom:4px">Deposit from any exchange or wallet</div>
-        ${appCards}
-      </div>
-
-      <div class="nx-card" style="margin-top:17px">
+   <div class="nx-card" style="margin-top:17px">
         <div class="nx-label" style="margin-bottom:8px">Send USDT to this address</div>
         ${addressCards || emptyState("No deposit networks available.")}
         <p class="nx-muted nx-small" style="margin-top:12px;line-height:1.7">
@@ -1747,6 +1745,12 @@
           Sending on any other network will result in loss of funds.
         </p>
       </div>
+      <div class="nx-card">
+        <div class="nx-label" style="margin-bottom:4px">Deposit from any exchange or wallet</div>
+        ${appCards}
+      </div>
+
+   
 
       <div class="nx-card" style="margin-top:17px">
         <div class="nx-field">
